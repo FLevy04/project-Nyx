@@ -1,0 +1,21 @@
+# Secrets and runtime data
+.env
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Dependencies and logs
+node_modules/
+*.log
+
+# Local project instructions (not for publication)
+AGENTS.md
+
+# Editor and OS artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.tmp
+*.bak
