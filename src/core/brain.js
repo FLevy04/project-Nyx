@@ -10,10 +10,11 @@ const { parseTriggerNames } = require('../context/user');
 /**
  * Top-level decision router.
  *
- * Phase 4: reactive (name trigger, quality provider) > greeting (new viewer
- * procedural / loyal user quality) > proactive (activity snapshot, cheap
- * provider). Proactive has no timer and is opt-in via config.
- * Overlay (Phase 5) and admin tooling (Phase 6) are not implemented yet.
+ * Decision priority: reactive (name trigger, quality provider) > greeting
+ * (new viewer procedural / loyal user quality) > proactive (activity snapshot,
+ * cheap provider, no timer). Proactive and greeting are opt-in via config.
+ * The procedural overlay layer (Phase 5) is applied afterwards in the route
+ * layer (src/routes/events.js), not here.
  */
 function createBrain({ config, db, log, provider, cheapProvider } = {}) {
   const modes = config.modes.slice();

@@ -1,0 +1,38 @@
+# Setup
+
+## Target environment
+
+Node >= 22.5 (recommended 24 LTS), built-in `node:sqlite`, **zero runtime npm dependencies**. Designed for Intel Atom (2009), 2 GB RAM, Debian 13 headless; runs only during streams.
+
+## Backend
+
+```sh
+cp .env.example .env        # set TRIGGER_NAMES, GROQ_API_KEY, GROQ_MODEL, DB_PATH, BACKEND_TOKEN
+npm run seed                # initialize data/nyx.db + generic rule templates
+npm test
+npm start                   # or npm run dev
+```
+
+Check `GET http://127.0.0.1:8787/health` for `phase`, `schemaVersion`, `modes`, and `eventTypes`. Set `GREETING_ENABLED=true`, `PROACTIVE_ENABLED=true`, and/or `OVERLAY_ENABLED=true` only when ready. Populate `lore_core`, `lore_knowledge`, `responses_unique`, `rules`, and `expressions` via the on-demand admin or SQL (no persona data is baked into source).
+
+## Provider & timeout rules
+
+- Groq (`GROQ_API_KEY`, `GROQ_MODEL`, optional `GROQ_BASE_URL`) handles reactive and loyal-user greetings; `REACTIVE_TIMEOUT_MS=4000`.
+- Domestic (`DOMESTIC_API_KEY`, `DOMESTIC_BASE_URL`, `DOMESTIC_MODEL`) handles proactive replies; `proactive.timeoutMs=4000` in `src/config/default.json`.
+- C# transport timeout defaults to 10 s and must stay greater than the backend provider timeout.
+
+## Streamer.bot
+
+Paste `streamer-bot/HttpSender.cs` and `streamer-bot/NyxAction.cs` into a C# Code action and wire outputs as described in `streamer-bot/README.md`. C# is transport-only; verify it inside Streamer.bot (it is not covered by `npm test`).
+
+## Admin (on demand only)
+
+```sh
+ADMIN_ENABLED=true ADMIN_TOKEN=<strong-secret> npm run admin
+```
+
+Bind to `127.0.0.1` by default; set `ADMIN_HOST` deliberately for LAN access from the main PC. **Never run the admin while the stream is live.** See README.md for details.
+
+## Backup
+
+`sh scripts/backup-db.sh` copies the SQLite file into `data/backups/` (run while the backend is stopped or idle).

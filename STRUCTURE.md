@@ -39,10 +39,6 @@ project-nyx/
 │   ├── HttpSender.cs          # HTTP client (forward events, read replies)
 │   └── README.md              # install/run instructions in Streamer.bot
 │
-├── admin/                     # optional on-demand web admin (LAN)
-│   ├── public/                # browser frontend (static)
-│   └── server.js              # serves admin over local network
-│
 ├── data/                      # runtime data (gitignored)
 │   ├── nyx.db                 # SQLite file (primary store)
 │   └── backups/               # db backup destination
@@ -83,16 +79,19 @@ project-nyx/
   - `text.js` — chat body shaping.
   - `overlay.js` — OBS/VTube Studio expression triggers.
 - **`routes/`** — HTTP entry points.
-  - `events.js` — event intake from Streamer.bot (chat, gacha, patpat, dono webhook).
-  - `admin.js` — optional admin CRUD endpoints (served only when admin is on).
+  - `events.js` — event intake from Streamer.bot (chat, gacha, patpat, donation) + procedural overlay attachment.
+
+### Database (SQLite, single `data/nyx.db`)
+
+- Schema version is tracked via `PRAGMA user_version` (currently 4); migrations are idempotent and refuse a newer DB.
+- `chat_history` gained `reply_state TEXT NOT NULL DEFAULT 'none'` and `reply_text TEXT` in **v3**.
+- `snapshots` gained `reply_state TEXT NOT NULL DEFAULT 'none'` and `reply_text TEXT` in **v4**.
+- Both tables enforce `UNIQUE(event_id)` (v2). `reply_state` values: `none`, `pending`, `replied`, `failed`; `reply_text` stores the emitted clean reply so retries are idempotent and previous replies appear in the snapshot.
+- Automatic tables: `users`, `chat_history`, `snapshots`, `memory_auto`. Editable tables: `lore_core`, `lore_knowledge`, `responses_unique`, `rules`, `expressions`.
 
 ### `streamer-bot/` — C# transport
 - Thin C# actions executed **inside Streamer.bot**. Receive chat events, POST to the NodeJS backend, then route the reply (text → YT; animation → OBS/VTube Studio).
 - No business logic here.
-
-### `admin/` — optional on-demand web admin
-- Runs only when the streamer wants to edit lore / per-user responses (served over LAN).
-- Not started during live streams.
 
 ### `data/` — runtime (gitignored)
 - `nyx.db` — the SQLite database.

@@ -336,7 +336,7 @@ test('Fix 4: /health reports config.phase and config validates phase / maxCooldo
     const health = await request(port, 'GET', '/health');
     assert.equal(health.statusCode, 200);
     assert.equal(health.body.phase, ctx.config.phase);
-    assert.equal(health.body.phase, 4);
+    assert.equal(health.body.phase, 5);
     assert.equal(health.body.schemaVersion, 4);
   } finally {
     await ctx.close();
