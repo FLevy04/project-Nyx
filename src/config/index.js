@@ -191,6 +191,10 @@ function loadConfig(options = {}) {
   if (env.ADMIN_ENABLED !== undefined) config.admin.enabled = parseBoolean(env.ADMIN_ENABLED, 'ADMIN_ENABLED');
   if (env.ADMIN_HOST !== undefined) config.admin.host = env.ADMIN_HOST;
   if (env.ADMIN_PORT !== undefined) config.admin.port = parseInteger(env.ADMIN_PORT, 'admin.port', 1, 65535);
+  config.admin.token = env.ADMIN_TOKEN || '';
+  if (config.admin.enabled && !config.admin.token) {
+    throw new Error('Invalid admin: ADMIN_ENABLED=true requires ADMIN_TOKEN');
+  }
 
   validate(config);
   config.snapshot.selfLabel = config.snapshot.selfLabel.trim();

@@ -39,6 +39,10 @@ project-nyx/
 │   ├── HttpSender.cs          # HTTP client (forward events, read replies)
 │   └── README.md              # install/run instructions in Streamer.bot
 │
+├── admin/                     # optional on-demand web admin (separate process, LAN)
+│   ├── server.js              # plain node:http server, token auth + CRUD
+│   └── public/                # static UI (index.html, app.js, style.css)
+│
 ├── data/                      # runtime data (gitignored)
 │   ├── nyx.db                 # SQLite file (primary store)
 │   └── backups/               # db backup destination
@@ -92,6 +96,11 @@ project-nyx/
 ### `streamer-bot/` — C# transport
 - Thin C# actions executed **inside Streamer.bot**. Receive chat events, POST to the NodeJS backend, then route the reply (text → YT; animation → OBS/VTube Studio).
 - No business logic here.
+
+### `admin/` — optional on-demand web admin
+- Separate process (`npm run admin`), never started by `src/index.js` and never enabled during a live stream.
+- `server.js` uses `node:http` + `src/config` + `src/memory/db`, token auth (`X-Admin-Token`), whitelisted CRUD, 256 KB body cap, `limit <= 200`.
+- `public/` serves dependency-free static HTML/CSS/JS (no CDN, no build step).
 
 ### `data/` — runtime (gitignored)
 - `nyx.db` — the SQLite database.

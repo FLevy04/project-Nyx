@@ -11,6 +11,7 @@
     "start": "node src/index.js",
     "dev": "node scripts/dev.js",
     "seed": "node scripts/seed.js",
+    "admin": "node admin/server.js",
     "test": "node --test test/*.test.js"
   }
 }

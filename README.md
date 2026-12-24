@@ -4,7 +4,7 @@ Generic virtual-character brain: a lightweight NodeJS backend that sits behind S
 
 All identity and lore live in `.env`, JSON config, and SQLite — never in source code.
 
-## Current status: Phase 5 (Expression overlay)
+## Current status: Phase 6 (Admin tooling)
 
 Implemented:
 - NodeJS HTTP server (`GET /health`, `POST /events`) with no runtime npm dependencies (uses built-in `node:sqlite`, Node >= 22.5, recommended Node 24 LTS).
@@ -18,7 +18,7 @@ Implemented:
 - Thin C# transport for Streamer.bot (`streamer-bot/`); C# timeout (10s default) must stay above `REACTIVE_TIMEOUT_MS` (4s default).
 - Setup/seed/backup scripts and tests.
 
-Admin tooling (Phase 6) is not implemented yet.
+Optional on-demand LAN admin (`admin/`) is available as a separate process; it is never started by `npm start` and must never be enabled during a live stream.
 
 ## Quick start
 
@@ -29,7 +29,7 @@ npm run seed                # initialize DB + generic rule templates
 npm start                   # or: npm run dev
 ```
 
-Persona identity is never hardcoded. Trigger names come from `TRIGGER_NAMES` or the editable `rules.trigger_names` row; Tier-1/Tier-2 lore and `responses_unique` live in SQLite (populate via SQL until admin tooling arrives in Phase 6). Without Groq credentials, triggered events return 503 `provider_unavailable`.
+Persona identity is never hardcoded. Trigger names come from `TRIGGER_NAMES` or the editable `rules.trigger_names` row; Tier-1/Tier-2 lore and `responses_unique` live in SQLite (populate via the on-demand admin or SQL). Without Groq credentials, triggered events return 503 `provider_unavailable`.
 
 Reactive settings: `REACTIVE_TIMEOUT_MS=4000` (must stay below the C# transport timeout), `REACTIVE_MAX_TOKENS=90` (sized for the 200-char chat limit), `REACTIVE_COOLDOWN_MS=5000`. Snapshot settings are JSON-only in `src/config/default.json`: `windowMs: 120000`, `maxChatMessages: 30`, `maxEvents: 6`, `maxMessageChars: 120`, `maxPayloadChars: 200`, `pinnedUserMessages: 3`, `pinnedUserEvents: 2`, `selfLabel: "bot"`.
 
@@ -67,6 +67,19 @@ If `BACKEND_TOKEN` is set, add `-H "X-Backend-Token: <token>"` to POST requests.
 | `meta`, `payload` | object | Optional event-specific data |
 
 Response: `{ ok, eventId, duplicate, mode, reply, overlay, meta }` (`duplicate` is `true` on a retried `eventId`; reactive replies set `mode: "reactive"` with clean `reply` text). Errors: `{ ok: false, error: { code, message } }` (400/401/404/413, 429 `provider_rate_limited`, 502 `provider_error`, or 503 `database_busy` / `provider_unavailable`).
+
+## Admin (Phase 6, on demand)
+
+The admin is a **separate process** and is **never enabled during a live stream** (it edits the SQLite DB directly). Start it only from the main PC when the stream is offline:
+
+```sh
+ADMIN_ENABLED=true ADMIN_TOKEN=<strong-secret> npm run admin
+# optional: ADMIN_HOST=0.0.0.0 ADMIN_PORT=8790 for deliberate LAN exposure
+```
+
+`ADMIN_ENABLED=true` without `ADMIN_TOKEN` fails config validation. The listener binds `ADMIN_HOST` (`127.0.0.1` by default); exposing it on the LAN is an explicit opt-in. Every `/api/*` request requires `X-Admin-Token: <ADMIN_TOKEN>` (constant-time comparison over hashes); the static shell contains no data and prompts for the token in-browser (stored in `sessionStorage`).
+
+Endpoints: `GET /api/status` (counts, db path, schemaVersion, phase, `writable: true`); read-only `GET /api/users`, `/api/chat?user=`, `/api/events?type=`, `/api/memory`; full CRUD (`POST`/`PUT`/`DELETE`) on `/api/lore-core`, `/api/lore-knowledge`, `/api/responses`, `/api/rules`, `/api/expressions`. Limits: `limit <= 200` (clamped), request body `<= 256 KB` (413), no bulk delete.
 
 ## Renaming
 

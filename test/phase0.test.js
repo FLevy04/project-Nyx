@@ -76,7 +76,7 @@ test('config loads defaults and applies env overrides with validation', () => {
   try {
     const cfg = loadConfig({
       cwd: tmpDir,
-      env: { PORT: '9797', DB_PATH: 'custom/brain.db', ADMIN_ENABLED: 'true' },
+      env: { PORT: '9797', DB_PATH: 'custom/brain.db', ADMIN_ENABLED: 'true', ADMIN_TOKEN: 'test-token' },
       envFile: path.join(tmpDir, 'missing.env')
     });
     assert.equal(cfg.server.port, 9797);
