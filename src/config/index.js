@@ -50,6 +50,7 @@ function parseBoolean(value, name) {
 }
 
 function validate(config) {
+  parseInteger(config.phase, 'phase', 0, 10);
   if (!config.server.host || typeof config.server.host !== 'string') {
     throw new Error('Invalid server.host');
   }
@@ -92,6 +93,16 @@ function validate(config) {
   if (typeof config.greeting.loyalPrompt !== 'string' || !config.greeting.loyalPrompt.trim()) {
     throw new Error('Invalid greeting.loyalPrompt: expected non-empty string');
   }
+  parseInteger(config.proactive.cooldownMs, 'proactive.cooldownMs', 0, 3600000);
+  parseInteger(config.proactive.maxCooldownMs, 'proactive.maxCooldownMs', 0, 3600000);
+  if (config.proactive.maxCooldownMs < config.proactive.cooldownMs) {
+    throw new Error('Invalid proactive.maxCooldownMs: must be >= proactive.cooldownMs');
+  }
+  parseInteger(config.proactive.minActivityEvents, 'proactive.minActivityEvents', 1, 100);
+  parseInteger(config.proactive.minChatMessages, 'proactive.minChatMessages', 1, 200);
+  parseInteger(config.proactive.idleThresholdMs, 'proactive.idleThresholdMs', 1000, 3600000);
+  parseInteger(config.proactive.maxTokens, 'proactive.maxTokens', 1, 500);
+  parseInteger(config.proactive.timeoutMs, 'proactive.timeoutMs', 100, 60000);
   parseInteger(config.admin.port, 'admin.port', 1, 65535);
   if (!Array.isArray(config.modes) || config.modes.length === 0) {
     throw new Error('Invalid modes: expected non-empty array');
@@ -110,12 +121,14 @@ function loadConfig(options = {}) {
   const defaults = JSON.parse(fs.readFileSync(DEFAULTS_PATH, 'utf8'));
 
   const config = {
+    phase: defaults.phase,
     server: Object.assign({}, defaults.server),
     db: Object.assign({}, defaults.db),
     chat: Object.assign({}, defaults.chat),
     reactive: Object.assign({}, defaults.reactive),
     snapshot: Object.assign({}, defaults.snapshot),
     greeting: Object.assign({}, defaults.greeting),
+    proactive: Object.assign({}, defaults.proactive),
     modes: defaults.modes.slice(),
     eventTypes: defaults.eventTypes.slice(),
     providers: Object.assign({}, defaults.providers),
@@ -161,6 +174,9 @@ function loadConfig(options = {}) {
   if (env.GROQ_BASE_URL !== undefined) config.providerSettings.quality.baseUrl = env.GROQ_BASE_URL;
   if (env.GREETING_ENABLED !== undefined) {
     config.greeting.enabled = parseBoolean(env.GREETING_ENABLED, 'GREETING_ENABLED');
+  }
+  if (env.PROACTIVE_ENABLED !== undefined) {
+    config.proactive.enabled = parseBoolean(env.PROACTIVE_ENABLED, 'PROACTIVE_ENABLED');
   }
   if (env.ADMIN_ENABLED !== undefined) config.admin.enabled = parseBoolean(env.ADMIN_ENABLED, 'ADMIN_ENABLED');
   if (env.ADMIN_HOST !== undefined) config.admin.host = env.ADMIN_HOST;

@@ -1,4 +1,5 @@
 {
+  "phase": 4,
   "server": {
     "host": "127.0.0.1",
     "port": 8787,
@@ -7,7 +8,7 @@
   },
   "db": {
     "path": "data/nyx.db",
-    "schemaVersion": 3
+    "schemaVersion": 4
   },
   "chat": {
     "maxChars": 200
@@ -41,6 +42,16 @@
       "Hi {username}, nice to see you."
     ],
     "loyalPrompt": "Write a warm, brief greeting for a returning loyal viewer."
+  },
+  "proactive": {
+    "enabled": false,
+    "cooldownMs": 120000,
+    "maxCooldownMs": 900000,
+    "minActivityEvents": 2,
+    "minChatMessages": 8,
+    "idleThresholdMs": 600000,
+    "maxTokens": 60,
+    "timeoutMs": 4000
   },
   "providers": {
     "quality": "groq",

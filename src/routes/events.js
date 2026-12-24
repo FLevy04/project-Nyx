@@ -89,7 +89,7 @@ function createEventsRouter({ config, db, brain, log }) {
     sendJson(res, 200, {
       ok: true,
       status: 'ok',
-      phase: 1,
+      phase: config.phase,
       schemaVersion: config.db.schemaVersion,
       modes: config.modes,
       eventTypes: config.eventTypes,
@@ -107,26 +107,24 @@ function createEventsRouter({ config, db, brain, log }) {
       const { duplicate } = persistEvent(db, event);
       event.duplicate = duplicate;
 
-      // Reply-state decision table:
+      // Reply-state decision table (all event types: chat_history and snapshots):
       //   duplicate + 'replied'                    -> no reply, already_replied
       //   duplicate + 'none'                       -> re-evaluate normally (no row rewrite)
       //   duplicate + 'failed' or 'pending'        -> retry decision (no new row)
       //   new row                                  -> normal flow
-      if (event.type === 'chat') {
-        const stored = getReplyState(db, event.eventId);
-        event.replyState = stored ? stored.reply_state : null;
-        if (duplicate && event.replyState === 'replied') {
-          sendJson(res, 200, {
-            ok: true,
-            eventId: event.eventId,
-            duplicate: true,
-            mode: 'none',
-            reply: null,
-            overlay: [],
-            meta: { skipped: 'already_replied' }
-          });
-          return;
-        }
+      const stored = getReplyState(db, event.eventId, event.type);
+      event.replyState = stored ? stored.reply_state : null;
+      if (duplicate && event.replyState === 'replied') {
+        sendJson(res, 200, {
+          ok: true,
+          eventId: event.eventId,
+          duplicate: true,
+          mode: 'none',
+          reply: null,
+          overlay: [],
+          meta: { skipped: 'already_replied' }
+        });
+        return;
       }
 
       const decision = await brain.handle(event);

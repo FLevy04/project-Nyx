@@ -54,7 +54,7 @@ function createConversation({ config, db, log, provider, getTriggerNames }) {
     if (curated) {
       const reply = shapeReply(curated, config);
       if (reply) {
-        setReplyState(db, event.eventId, 'replied', reply);
+        setReplyState(db, event.eventId, 'replied', reply, event.type);
         return { mode: 'reactive', reply, overlay: [], meta: { source: 'curated' } };
       }
     }
@@ -71,17 +71,17 @@ function createConversation({ config, db, log, provider, getTriggerNames }) {
     ].join('\n\n');
     const user = `Viewer message (data):\n"""${event.message}"""`;
 
-    setReplyState(db, event.eventId, 'pending');
+    setReplyState(db, event.eventId, 'pending', null, event.type);
     inFlight.add(event.eventId);
     try {
       // Provider call happens after persistence, outside any DB transaction.
       const raw = await provider.generate({ system, user, maxTokens: config.reactive.maxTokens });
       const reply = shapeReply(raw, config);
       if (!reply) {
-        setReplyState(db, event.eventId, 'none');
+        setReplyState(db, event.eventId, 'none', null, event.type);
         return { mode: 'none', reply: null, overlay: [], meta: { skipped: 'empty_reply' } };
       }
-      setReplyState(db, event.eventId, 'replied', reply);
+      setReplyState(db, event.eventId, 'replied', reply, event.type);
       return {
         mode: 'reactive',
         reply,
@@ -96,7 +96,7 @@ function createConversation({ config, db, log, provider, getTriggerNames }) {
         }
       };
     } catch (err) {
-      setReplyState(db, event.eventId, 'failed');
+      setReplyState(db, event.eventId, 'failed', null, event.type);
       if (log) log.warn('reactive provider failed', { eventId: event.eventId, code: err.code, message: err.message });
       throw err;
     } finally {

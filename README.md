@@ -4,7 +4,7 @@ Generic virtual-character brain: a lightweight NodeJS backend that sits behind S
 
 All identity and lore live in `.env`, JSON config, and SQLite — never in source code.
 
-## Current status: Phase 3 (Greetings)
+## Current status: Phase 4 (Proactive mode)
 
 Implemented:
 - NodeJS HTTP server (`GET /health`, `POST /events`) with no runtime npm dependencies (uses built-in `node:sqlite`, Node >= 22.5, recommended Node 24 LTS).
@@ -13,10 +13,11 @@ Implemented:
 - Reactive mode: name-triggered replies via Groq with Tier-1 core lore + keyword-selected Tier-2 knowledge, user-status shielding, curated per-user overrides, clean text shaping (200-char limit, no emoji), and a cooldown claimed before the provider call.
 - Layer 3 context snapshot: recent chat (including messages that never mention the persona) plus gacha/patpat/donation activity grounded into the prompt and Tier-2 keyword selection, bounded by time window and row limits, with the speaker's own pinned cause and previous replies.
 - Greeting mode (opt-in): procedural templates for new viewers (no LLM call) and narrative quality-provider greetings for loyal users; reactive name triggers take priority, and each user is greeted at most once per run.
+- Proactive mode (opt-in): activity-driven (snapshot, never a blind timer) via the cheap domestic provider, with idle threshold, activity volume gates, cooldown, and no double-posting after reactive/greeting replies.
 - Thin C# transport for Streamer.bot (`streamer-bot/`); C# timeout (10s default) must stay above `REACTIVE_TIMEOUT_MS` (4s default).
 - Setup/seed/backup scripts and tests.
 
-Proactive (Phase 4), overlay (Phase 5), and admin tooling (Phase 6) are not implemented yet.
+Overlay (Phase 5) and admin tooling (Phase 6) are not implemented yet.
 
 ## Quick start
 
@@ -34,6 +35,8 @@ Reactive settings: `REACTIVE_TIMEOUT_MS=4000` (must stay below the C# transport 
 Why these bounds: 30 x 120 chars keeps the prompt roughly size-neutral versus the old 12 x 160 while surviving ~30 messages of chat noise; pinned rows (for the speaking user, ignoring the time window) guarantee the user's own cause survives any amount of noise. The persona's previous replies are read from `chat_history.reply_text` and emitted with the configurable `snapshot.selfLabel` (default generic `bot`), so no extra writes or schema changes are needed.
 
 Greeting settings are JSON-only in `src/config/default.json` (`greeting.enabled` defaults to `false` so untriggered chat stays quiet until greeting rules are configured; set `GREETING_ENABLED=true` or `greeting.enabled: true`). `newViewerTemplates` use `{username}` and are procedural; `loyalStatuses` selects which `users.status` values receive a Groq-generated greeting. Templates/statuses/prompt can be overridden by an editable `rules.greeting_templates` row (`config_json`).
+
+Proactive settings are JSON-only in `src/config/default.json` (`proactive.enabled` defaults to `false`; set `PROACTIVE_ENABLED=true`). It is evaluated only when an inbound event arrives and requires `minActivityEvents` or `minChatMessages` in the snapshot with earlier windowed activity within `idleThresholdMs` (overridable via the editable `rules.idle_threshold_ms` row), plus an escalating cooldown (`cooldownMs` doubling up to `maxCooldownMs`, reset after a quiet gap); replies use `DOMESTIC_API_KEY` / `DOMESTIC_BASE_URL` / `DOMESTIC_MODEL` with `timeoutMs: 4000` (below the C# transport timeout). `GET /health` reports `config.phase` (currently 4) and `db.schemaVersion` (currently 4).
 
 Verify:
 
@@ -74,7 +77,3 @@ If a local `.env` or an existing database file from before the rename is present
 | C# class name | `NyxAction` | Cosmetic only |
 
 No persona name exists in `src/` logic.
-
-## Layout
-
-See `STRUCTURE.md` for the canonical folder layout and `AGENTS.md` for product specification and build conventions.

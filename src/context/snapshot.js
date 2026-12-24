@@ -7,6 +7,11 @@ const CONTROL_RE = /[\u0000-\u001F\u007F]/g;
 function getStatements(db) {
   let statements = statementCache.get(db);
   if (!statements) {
+    // A pinned v3 DB has no snapshot reply columns; omit them when unavailable.
+    const snapshotColumns = new Set(db.prepare('PRAGMA table_info(snapshots)').all().map((c) => c.name));
+    const eventReplyCols = snapshotColumns.has('reply_state') && snapshotColumns.has('reply_text')
+      ? ', reply_state, reply_text'
+      : '';
     statements = {
       selectChat: db.prepare(`
         SELECT id, event_id, username, message, created_at, reply_state, reply_text
@@ -16,7 +21,7 @@ function getStatements(db) {
         LIMIT ?
       `),
       selectEvents: db.prepare(`
-        SELECT id, event_id, event_type, user_id, summary, payload_json, created_at
+        SELECT id, event_id, event_type, user_id, summary, payload_json, created_at${eventReplyCols}
         FROM snapshots
         WHERE created_at >= ? AND event_id != ?
         ORDER BY created_at DESC, id DESC
@@ -32,7 +37,7 @@ function getStatements(db) {
         LIMIT ?
       `),
       pinUserEvents: db.prepare(`
-        SELECT id, event_id, event_type, user_id, summary, payload_json, created_at
+        SELECT id, event_id, event_type, user_id, summary, payload_json, created_at${eventReplyCols}
         FROM snapshots
         WHERE user_id = ? AND event_id != ?
         ORDER BY created_at DESC, id DESC
@@ -88,11 +93,15 @@ function mapChatRow(row, cfg) {
 }
 
 function mapEventRow(row, cfg) {
+  const reply = row.reply_state === 'replied' && row.reply_text
+    ? cleanLine(row.reply_text, cfg.maxPayloadChars)
+    : null;
   return {
     eventId: row.event_id,
     type: row.event_type,
     userId: row.user_id || 'anonymous',
     detail: formatDetail(row, cfg.maxPayloadChars),
+    reply,
     createdAt: row.created_at
   };
 }
@@ -106,14 +115,17 @@ function buildSnapshot(db, event, config, now = Date.now()) {
   const statements = getStatements(db);
   const userId = event.user.id;
 
-  const mergedChat = mergeRows(
-    statements.selectChat.all(since, event.eventId, cfg.maxChatMessages),
-    statements.pinUserChat.all(userId, event.eventId, cfg.pinnedUserMessages)
+  // Windowed rows are captured before pinning: they alone define freshness/idle.
+  const windowedChat = statements.selectChat.all(since, event.eventId, cfg.maxChatMessages);
+  const windowedEvents = statements.selectEvents.all(since, event.eventId, cfg.maxEvents);
+  const lastWindowedActivityAt = Math.max(
+    0,
+    windowedChat.length ? Number(windowedChat[0].created_at) : 0,
+    windowedEvents.length ? Number(windowedEvents[0].created_at) : 0
   );
-  const mergedEvents = mergeRows(
-    statements.selectEvents.all(since, event.eventId, cfg.maxEvents),
-    statements.pinUserEvents.all(userId, event.eventId, cfg.pinnedUserEvents)
-  );
+
+  const mergedChat = mergeRows(windowedChat, statements.pinUserChat.all(userId, event.eventId, cfg.pinnedUserMessages));
+  const mergedEvents = mergeRows(windowedEvents, statements.pinUserEvents.all(userId, event.eventId, cfg.pinnedUserEvents));
 
   const chat = mergedChat.rows.map((row) => mapChatRow(row, cfg));
   const events = mergedEvents.rows.map((row) => mapEventRow(row, cfg));
@@ -126,13 +138,15 @@ function buildSnapshot(db, event, config, now = Date.now()) {
   }
   for (const e of events) {
     lines.push(`event ${e.type} by ${e.userId}${e.detail ? `: ${e.detail}` : ''}`);
+    if (e.reply) lines.push(`${label}: ${e.reply}`);
   }
   return {
     chat,
     events,
     text: lines.join('\n'),
     pinnedChat: mergedChat.pinnedCount,
-    pinnedEvents: mergedEvents.pinnedCount
+    pinnedEvents: mergedEvents.pinnedCount,
+    lastWindowedActivityAt
   };
 }
 

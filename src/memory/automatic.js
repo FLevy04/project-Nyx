@@ -36,6 +36,21 @@ function getStatements(db) {
   return statements;
 }
 
+// Prepared lazily: a pinned schemaVersion 3 DB has no snapshot reply columns.
+const snapshotReplyCache = new WeakMap();
+
+function getSnapshotReplyStatements(db) {
+  let statements = snapshotReplyCache.get(db);
+  if (!statements) {
+    statements = {
+      get: db.prepare('SELECT reply_state, reply_text FROM snapshots WHERE event_id = ?'),
+      set: db.prepare('UPDATE snapshots SET reply_state = ?, reply_text = ? WHERE event_id = ?')
+    };
+    snapshotReplyCache.set(db, statements);
+  }
+  return statements;
+}
+
 function upsertUser(db, user, now) {
   const statements = getStatements(db);
   const userId = user.id;
@@ -72,12 +87,19 @@ function recordSnapshot(db, event) {
   return { rowId: inserted ? Number(info.lastInsertRowid) : null, inserted };
 }
 
-function getReplyState(db, eventId) {
-  return getStatements(db).getReplyState.get(eventId) || null;
+function getReplyState(db, eventId, type = 'chat') {
+  const row = type === 'chat'
+    ? getStatements(db).getReplyState.get(eventId)
+    : getSnapshotReplyStatements(db).get.get(eventId);
+  return row || null;
 }
 
-function setReplyState(db, eventId, state, replyText = null) {
-  getStatements(db).setReplyState.run(state, replyText, eventId);
+function setReplyState(db, eventId, state, replyText = null, type = 'chat') {
+  if (type === 'chat') {
+    getStatements(db).setReplyState.run(state, replyText, eventId);
+  } else {
+    getSnapshotReplyStatements(db).set.run(state, replyText, eventId);
+  }
 }
 
 module.exports = { upsertUser, recordChat, recordSnapshot, getReplyState, setReplyState };

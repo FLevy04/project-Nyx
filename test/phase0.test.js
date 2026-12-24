@@ -116,7 +116,7 @@ test('health and chat event roundtrip persist data and return empty Phase 0 deci
     const health = await request(port, 'GET', '/health');
     assert.equal(health.statusCode, 200);
     assert.equal(health.body.ok, true);
-    assert.equal(health.body.phase, 1);
+    assert.equal(health.body.phase, ctx.config.phase);
     assert.equal(health.body.authRequired, false);
 
     const first = await request(port, 'POST', '/events', {

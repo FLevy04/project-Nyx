@@ -93,7 +93,7 @@ function createGreeting({ config, db, log, provider }) {
         .slice(0, 40) || 'viewer';
       const reply = shapeReply(template.replace(/\{username\}/g, username), config);
       if (!reply) return none();
-      setReplyState(db, event.eventId, 'replied', reply);
+      setReplyState(db, event.eventId, 'replied', reply, event.type);
       greetedUsers.add(event.user.id);
       return {
         mode: 'greeting',
@@ -116,17 +116,17 @@ function createGreeting({ config, db, log, provider }) {
     ].join('\n\n');
     const user = `Viewer message (data):\n"""${event.message}"""`;
 
-    setReplyState(db, event.eventId, 'pending');
+    setReplyState(db, event.eventId, 'pending', null, event.type);
     inFlight.add(event.eventId);
     try {
       // Provider call happens after persistence, outside any DB transaction.
       const raw = await provider.generate({ system, user, maxTokens: config.reactive.maxTokens });
       const reply = shapeReply(raw, config);
       if (!reply) {
-        setReplyState(db, event.eventId, 'none');
+        setReplyState(db, event.eventId, 'none', null, event.type);
         return none({ skipped: 'empty_reply' });
       }
-      setReplyState(db, event.eventId, 'replied', reply);
+      setReplyState(db, event.eventId, 'replied', reply, event.type);
       greetedUsers.add(event.user.id);
       return {
         mode: 'greeting',
@@ -135,7 +135,7 @@ function createGreeting({ config, db, log, provider }) {
         meta: { source: 'provider', greetingType: 'loyal' }
       };
     } catch (err) {
-      setReplyState(db, event.eventId, 'failed');
+      setReplyState(db, event.eventId, 'failed', null, event.type);
       if (log) log.warn('greeting provider failed', { eventId: event.eventId, code: err.code, message: err.message });
       throw err;
     } finally {

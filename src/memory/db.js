@@ -115,6 +115,16 @@ const MIGRATIONS = {
     if (!columns.has('reply_text')) {
       db.exec('ALTER TABLE chat_history ADD COLUMN reply_text TEXT');
     }
+  },
+  // v4: record reply outcome per activity snapshot (non-chat proactive replies).
+  4: (db) => {
+    const columns = new Set(db.prepare('PRAGMA table_info(snapshots)').all().map((c) => c.name));
+    if (!columns.has('reply_state')) {
+      db.exec("ALTER TABLE snapshots ADD COLUMN reply_state TEXT NOT NULL DEFAULT 'none'");
+    }
+    if (!columns.has('reply_text')) {
+      db.exec('ALTER TABLE snapshots ADD COLUMN reply_text TEXT');
+    }
   }
 };
 
