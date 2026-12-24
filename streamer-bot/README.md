@@ -50,6 +50,6 @@ Error responses use `{ "ok": false, "error": { "code": "...", "message": "..." }
 4. Build an `EventPayload` from the trigger arguments and call:
    `await NyxAction.ExecuteAsync(sender, payload, (key, value) => CPH.set(key, value), "nyx.replyText", "nyx.overlayJson");`
    The last two arguments are optional and default to `nyx.replyText` / `nyx.overlayJson`. Bind `sender` to `new BackendHttpSender("http://127.0.0.1:8787", "<token>")` (optional third argument: `TimeSpan? timeout`, default 10s).
-5. Route the configured reply property to YouTube chat (only when `response.Reply` is non-empty) and the overlay property to OBS / VTube Studio using normal Streamer.bot sub-actions.
+5. Route the configured reply property to YouTube chat (only when `response.Reply` is non-empty) and the overlay property to OBS / VTube Studio using normal Streamer.bot sub-actions. `nyx.overlayJson` contains procedural `typing` (active true/false) and `expression` commands (empty array when overlay is disabled or no reply was produced).
 
 No character names, lore, or reply rules are stored here.

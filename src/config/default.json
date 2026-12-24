@@ -53,6 +53,13 @@
     "maxTokens": 60,
     "timeoutMs": 4000
   },
+  "overlay": {
+    "enabled": false,
+    "typingToggle": true,
+    "durationMs": 2000,
+    "target": "overlay",
+    "maxExpressions": 1
+  },
   "providers": {
     "quality": "groq",
     "cheap": "domestic",

@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { HttpError, sendJson, readJsonBody, tokenMatches } = require('../utils/http');
 const { upsertUser, recordChat, recordSnapshot, getReplyState } = require('../memory/automatic');
 const { ProviderError } = require('../providers/errors');
+const { createOverlay } = require('../expression/overlay');
 
 function normalizeEvent(body, config) {
   const type = typeof body.type === 'string' ? body.type.trim().toLowerCase() : '';
@@ -85,6 +86,8 @@ function isDatabaseBusy(err) {
 }
 
 function createEventsRouter({ config, db, brain, log }) {
+  const overlay = createOverlay({ config, db });
+
   function handleHealth(req, res) {
     sendJson(res, 200, {
       ok: true,
@@ -134,7 +137,7 @@ function createEventsRouter({ config, db, brain, log }) {
         duplicate,
         mode: decision.mode,
         reply: decision.reply,
-        overlay: decision.overlay,
+        overlay: overlay.build(event, decision),
         meta: decision.meta || {}
       });
     } catch (err) {

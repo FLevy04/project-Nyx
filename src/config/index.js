@@ -103,6 +103,12 @@ function validate(config) {
   parseInteger(config.proactive.idleThresholdMs, 'proactive.idleThresholdMs', 1000, 3600000);
   parseInteger(config.proactive.maxTokens, 'proactive.maxTokens', 1, 500);
   parseInteger(config.proactive.timeoutMs, 'proactive.timeoutMs', 100, 60000);
+  parseInteger(config.overlay.durationMs, 'overlay.durationMs', 0, 60000);
+  parseInteger(config.overlay.maxExpressions, 'overlay.maxExpressions', 0, 10);
+  if (typeof config.overlay.target !== 'string' ||
+      !config.overlay.target.trim() || config.overlay.target.trim().length > 64) {
+    throw new Error('Invalid overlay.target: expected non-empty string of at most 64 chars');
+  }
   parseInteger(config.admin.port, 'admin.port', 1, 65535);
   if (!Array.isArray(config.modes) || config.modes.length === 0) {
     throw new Error('Invalid modes: expected non-empty array');
@@ -129,6 +135,7 @@ function loadConfig(options = {}) {
     snapshot: Object.assign({}, defaults.snapshot),
     greeting: Object.assign({}, defaults.greeting),
     proactive: Object.assign({}, defaults.proactive),
+    overlay: Object.assign({}, defaults.overlay),
     modes: defaults.modes.slice(),
     eventTypes: defaults.eventTypes.slice(),
     providers: Object.assign({}, defaults.providers),
@@ -177,6 +184,9 @@ function loadConfig(options = {}) {
   }
   if (env.PROACTIVE_ENABLED !== undefined) {
     config.proactive.enabled = parseBoolean(env.PROACTIVE_ENABLED, 'PROACTIVE_ENABLED');
+  }
+  if (env.OVERLAY_ENABLED !== undefined) {
+    config.overlay.enabled = parseBoolean(env.OVERLAY_ENABLED, 'OVERLAY_ENABLED');
   }
   if (env.ADMIN_ENABLED !== undefined) config.admin.enabled = parseBoolean(env.ADMIN_ENABLED, 'ADMIN_ENABLED');
   if (env.ADMIN_HOST !== undefined) config.admin.host = env.ADMIN_HOST;
