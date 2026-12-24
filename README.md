@@ -39,18 +39,18 @@ Greeting settings are JSON-only in `src/config/default.json` (`greeting.enabled`
 
 Proactive settings are JSON-only in `src/config/default.json` (`proactive.enabled` defaults to `false`; set `PROACTIVE_ENABLED=true`). It is evaluated only when an inbound event arrives and requires `minActivityEvents` or `minChatMessages` in the snapshot with earlier windowed activity within `idleThresholdMs` (overridable via the editable `rules.idle_threshold_ms` row), plus an escalating cooldown (`cooldownMs` doubling up to `maxCooldownMs`, reset after a quiet gap); replies use `DOMESTIC_API_KEY` / `DOMESTIC_BASE_URL` / `DOMESTIC_MODEL` with `timeoutMs: 4000` (below the C# transport timeout).
 
-Overlay settings are JSON-only in `src/config/default.json` (`overlay.enabled` defaults to `false`; set `OVERLAY_ENABLED=true`). Expression rules live in the editable `expressions` table (`trigger_condition` supports `always`, `mode:<mode>`, `source:<source>`, `type:<eventType>`, `keyword:<text>`, or plain keywords, comma-separated AND; most specific wins). For provider replies, `overlay` emits `typing` on/off commands around the expression; procedural replies emit only the expression. Streamer.bot routes the `overlay` array via `nyx.overlayJson`. `GET /health` reports `config.phase` (5) and `db.schemaVersion` (4).
+Overlay settings are JSON-only in `src/config/default.json` (`overlay.enabled` defaults to `false`; set `OVERLAY_ENABLED=true`). Expression rules live in the editable `expressions` table (`trigger_condition` supports `always`, `mode:<mode>`, `source:<source>`, `type:<eventType>`, `keyword:<text>`, or plain keywords, comma-separated AND; most specific wins). For provider replies, `overlay` emits `typing` on/off commands around the expression; procedural replies emit only the expression. Streamer.bot routes the `overlay` array via `nyx.overlayJson`. `GET /health` reports `config.phase` (6) and `db.schemaVersion` (4).
 
 Verify:
 
 ```sh
-curl http://127.0.0.1:8787/health
-curl -X POST http://127.0.0.1:8787/events \
+curl http://127.0.0.1:<PORT>/health
+curl -X POST http://127.0.0.1:<PORT>/events \
   -H "Content-Type: application/json" \
   -d '{"type":"chat","user":{"id":"u1","name":"viewer"},"message":"hello"}'
 ```
 
-If `BACKEND_TOKEN` is set, add `-H "X-Backend-Token: <token>"` to POST requests.
+Replace `<PORT>` with the backend `PORT` from `.env` (default `PORT=8787`). If `BACKEND_TOKEN` is set, add `-H "X-Backend-Token: <token>"` to POST requests. If you change `PORT` or `ADMIN_PORT`, restart the processes and update the C# transport URL to match.
 
 ## HTTP event contract
 
@@ -74,10 +74,10 @@ The admin is a **separate process** and is **never enabled during a live stream*
 
 ```sh
 ADMIN_ENABLED=true ADMIN_TOKEN=<strong-secret> npm run admin
-# optional: ADMIN_HOST=0.0.0.0 ADMIN_PORT=8790 for deliberate LAN exposure
+# optional: ADMIN_HOST=0.0.0.0 ADMIN_PORT=<ADMIN_PORT> for deliberate LAN exposure (default ADMIN_PORT=8790)
 ```
 
-`ADMIN_ENABLED=true` without `ADMIN_TOKEN` fails config validation. The listener binds `ADMIN_HOST` (`127.0.0.1` by default); exposing it on the LAN is an explicit opt-in. Every `/api/*` request requires `X-Admin-Token: <ADMIN_TOKEN>` (constant-time comparison over hashes); the static shell contains no data and prompts for the token in-browser (stored in `sessionStorage`).
+`ADMIN_ENABLED=true` without `ADMIN_TOKEN` fails config validation. The listener binds `ADMIN_HOST` (`127.0.0.1` by default) on `ADMIN_PORT` (default `8790`, must differ from `PORT` when admin is enabled); exposing it on the LAN is an explicit opt-in. Every `/api/*` request requires `X-Admin-Token: <ADMIN_TOKEN>` (constant-time comparison over hashes); the static shell contains no data and prompts for the token in-browser (stored in `sessionStorage`). Opening the admin runs schema migrations, so if you bump `db.schemaVersion`, start the admin first (with the stream offline) or the backend afterwards - never in parallel during a stream.
 
 Endpoints: `GET /api/status` (counts, db path, schemaVersion, phase, `writable: true`); read-only `GET /api/users`, `/api/chat?user=`, `/api/events?type=`, `/api/memory`; full CRUD (`POST`/`PUT`/`DELETE`) on `/api/lore-core`, `/api/lore-knowledge`, `/api/responses`, `/api/rules`, `/api/expressions`. Limits: `limit <= 200` (clamped), request body `<= 256 KB` (413), no bulk delete.
 

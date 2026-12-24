@@ -9,7 +9,7 @@ const http = require('node:http');
 
 const { loadConfig } = require('../src/config');
 const { openDatabase } = require('../src/memory/db');
-const { createAdminServer, MAX_LIMIT } = require('../admin/server');
+const { createAdminServer, MAX_LIMIT, MAX_LENGTHS, mapConstraintError } = require('../admin/server');
 const { createLogger } = require('../src/utils/logger');
 
 const TOKEN = 'admin-secret';
@@ -88,6 +88,7 @@ test('auth: missing/wrong token is 401 on /api/*, correct token works, shell is 
     assert.equal(status.body.dbPath, ctx.config.db.path);
     assert.equal(status.body.schemaVersion, ctx.config.db.schemaVersion);
     assert.equal(status.body.phase, ctx.config.phase);
+    assert.equal(status.body.phase, 6);
     assert.equal(status.body.counts.lore_core, 0);
 
     const shell = await request(port, 'GET', '/', undefined, null);
@@ -135,7 +136,7 @@ test('lore-knowledge keywords must be a JSON array of strings', async () => {
     assert.deepEqual(JSON.parse(valid.body.row.keywords_json), ['gacha', 'point']);
 
     const invalid = await request(port, 'POST', '/api/lore-knowledge', {
-      category: 'systems', key: 'bad', content: 'Bad keywords.', keywords_json: 'a,b'
+      category: 'systems', key: 'bad', content: 'Bad keywords.', keywords_json: '{"a":1}'
     });
     assert.equal(invalid.statusCode, 400);
     assert.equal(invalid.body.error.code, 'invalid_field');
@@ -243,5 +244,111 @@ test('ADMIN_ENABLED=true with empty ADMIN_TOKEN fails config load', () => {
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('unique violations map to 409 conflict across all editable tables', async () => {
+  const ctx = makeAdmin();
+  const port = await ctx.listen();
+  try {
+    const cases = [
+      ['lore-core', { key: 'dup', content: 'one' }, { key: 'dup', content: 'two' }, 'key'],
+      ['lore-knowledge', { category: 'c', key: 'k', content: 'one' }, { category: 'c', key: 'k', content: 'two' }, 'category, key'],
+      ['rules', { name: 'r', mode: 'all' }, { name: 'r', mode: 'all' }, 'name'],
+      ['expressions', { name: 'e', trigger_condition: 'always', visual_style: 's' }, { name: 'e', trigger_condition: 'always', visual_style: 's' }, 'name'],
+      ['responses', { user_id: 'u', trigger: 'hi', response: 'one' }, { user_id: 'u', trigger: 'hi', response: 'two' }, 'user_id, trigger']
+    ];
+    for (const [collection, first, second, expectedColumns] of cases) {
+      const a = await request(port, 'POST', `/api/${collection}`, first);
+      assert.equal(a.statusCode, 201, collection);
+      const b = await request(port, 'POST', `/api/${collection}`, second);
+      assert.equal(b.statusCode, 409, collection);
+      assert.equal(b.body.error.code, 'conflict', collection);
+      assert.ok(b.body.error.message.includes(expectedColumns), `${collection}: ${b.body.error.message}`);
+    }
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('constraint mapping leaves unexpected errors unchanged', () => {
+  const unexpected = new Error('disk I/O error');
+  assert.equal(mapConstraintError(unexpected), unexpected);
+  const notNull = mapConstraintError(new Error('NOT NULL constraint failed: lore_core.key'));
+  assert.equal(notNull.statusCode, 400);
+  assert.equal(notNull.code, 'missing_field');
+  const check = mapConstraintError(new Error('CHECK constraint failed: rules'));
+  assert.equal(check.statusCode, 400);
+  assert.equal(check.code, 'invalid_field');
+});
+
+test('per-field caps reject oversize values and accept exact limits', async () => {
+  const ctx = makeAdmin();
+  const port = await ctx.listen();
+  try {
+    const oversize = [
+      ['lore-core', { key: 'k', content: 'x'.repeat(MAX_LENGTHS['lore-core'].content + 1) }, 'content'],
+      ['rules', { name: 'r', mode: 'all', config_json: { pad: 'x'.repeat(MAX_LENGTHS.rules.config_json) } }, 'config_json'],
+      ['lore-knowledge', { category: 'c', key: 'k', content: 'ok', keywords_json: ['x'.repeat(2100)] }, 'keywords_json']
+    ];
+    for (const [collection, payload, field] of oversize) {
+      const res = await request(port, 'POST', `/api/${collection}`, payload);
+      assert.equal(res.statusCode, 400, collection);
+      assert.equal(res.body.error.code, 'field_too_long', collection);
+      assert.equal(res.body.error.message, `${field} exceeds ${MAX_LENGTHS[collection][field]} characters`);
+    }
+
+    const exact = await request(port, 'POST', '/api/lore-core', {
+      key: 'k', content: 'x'.repeat(MAX_LENGTHS['lore-core'].content)
+    });
+    assert.equal(exact.statusCode, 201);
+    assert.equal(exact.body.row.content.length, MAX_LENGTHS['lore-core'].content);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('keywords accepts array, JSON text, and comma-separated text with de-duplication', async () => {
+  const ctx = makeAdmin();
+  const port = await ctx.listen();
+  try {
+    const forms = [['gacha', 'point'], '["gacha","point"]', 'gacha, point'];
+    const ids = [];
+    for (let i = 0; i < forms.length; i++) {
+      const res = await request(port, 'POST', '/api/lore-knowledge', {
+        category: 'c', key: `k${i}`, content: 'Points are spent.', keywords: forms[i]
+      });
+      assert.equal(res.statusCode, 201, `form ${i}`);
+      assert.equal(res.body.row.keywords_json, '["gacha","point"]');
+      ids.push(res.body.id);
+    }
+    const deduped = await request(port, 'POST', '/api/lore-knowledge', {
+      category: 'c', key: 'k-dup', content: 'Deduped.', keywords: 'gacha, point, gacha'
+    });
+    assert.equal(deduped.statusCode, 201);
+    assert.equal(deduped.body.row.keywords_json, '["gacha","point"]');
+
+    const bad = await request(port, 'POST', '/api/lore-knowledge', {
+      category: 'c', key: 'bad', content: 'Bad.', keywords: '{"a":1}'
+    });
+    assert.equal(bad.statusCode, 400);
+    assert.equal(bad.body.error.code, 'invalid_field');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('PUT with an empty body is rejected with empty_update', async () => {
+  const ctx = makeAdmin();
+  const port = await ctx.listen();
+  try {
+    const created = await request(port, 'POST', '/api/lore-core', { key: 'k', content: 'v' });
+    const empty = await request(port, 'PUT', `/api/lore-core/${created.body.id}`, {});
+    assert.equal(empty.statusCode, 400);
+    assert.equal(empty.body.error.code, 'empty_update');
+    const row = ctx.db.prepare('SELECT updated_at FROM lore_core WHERE id = ?').get(created.body.id);
+    assert.equal(row.updated_at, created.body.row.updated_at);
+  } finally {
+    await ctx.close();
   }
 });

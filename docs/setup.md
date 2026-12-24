@@ -13,7 +13,14 @@ npm test
 npm start                   # or npm run dev
 ```
 
-Check `GET http://127.0.0.1:8787/health` for `phase`, `schemaVersion`, `modes`, and `eventTypes`. Set `GREETING_ENABLED=true`, `PROACTIVE_ENABLED=true`, and/or `OVERLAY_ENABLED=true` only when ready. Populate `lore_core`, `lore_knowledge`, `responses_unique`, `rules`, and `expressions` via the on-demand admin or SQL (no persona data is baked into source).
+Check `GET http://127.0.0.1:<PORT>/health` (default `PORT=8787`) for `phase`, `schemaVersion`, `modes`, and `eventTypes`. Set `GREETING_ENABLED=true`, `PROACTIVE_ENABLED=true`, and/or `OVERLAY_ENABLED=true` only when ready. Populate `lore_core`, `lore_knowledge`, `responses_unique`, `rules`, and `expressions` via the on-demand admin or SQL (no persona data is baked into source).
+
+| Variable | Purpose | Default |
+|----------|---------|---------|
+| `PORT` | backend HTTP (Streamer.bot -> backend) | 8787 |
+| `ADMIN_PORT` | on-demand admin UI | 8790 |
+
+To move the backend to 4060 and the admin to 4061, set `PORT=4060` and `ADMIN_PORT=4061` in `.env`. If you change `PORT` or `ADMIN_PORT`, restart the processes and update the C# transport URL to match.
 
 ## Provider & timeout rules
 

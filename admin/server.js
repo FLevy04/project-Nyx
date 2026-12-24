@@ -53,6 +53,7 @@ const EDITABLE = {
     required: ['key', 'content'],
     strings: ['key', 'content'],
     integers: ['sort_order'],
+    maxLengths: { key: 128, content: 4096 },
     defaults: { sort_order: 0 },
     selectSql: 'SELECT * FROM lore_core ORDER BY sort_order, id LIMIT ? OFFSET ?',
     countSql: 'SELECT COUNT(*) AS c FROM lore_core',
@@ -69,6 +70,7 @@ const EDITABLE = {
     integers: ['sort_order'],
     jsonArrays: ['keywords_json'],
     aliases: { keywords: 'keywords_json' },
+    maxLengths: { category: 128, key: 128, content: 4096, keywords_json: 2048 },
     defaults: { keywords_json: '[]', sort_order: 0 },
     selectSql: 'SELECT * FROM lore_knowledge ORDER BY category, sort_order, id LIMIT ? OFFSET ?',
     countSql: 'SELECT COUNT(*) AS c FROM lore_knowledge',
@@ -83,6 +85,7 @@ const EDITABLE = {
     required: ['user_id', 'response'],
     strings: ['user_id', 'trigger', 'response'],
     nullable: ['trigger'],
+    maxLengths: { user_id: 128, trigger: 128, response: 1024 },
     defaults: {},
     selectSql: 'SELECT * FROM responses_unique ORDER BY user_id, id LIMIT ? OFFSET ?',
     countSql: 'SELECT COUNT(*) AS c FROM responses_unique',
@@ -98,6 +101,7 @@ const EDITABLE = {
     strings: ['name', 'mode', 'config_json'],
     booleans: ['enabled'],
     jsonObjects: ['config_json'],
+    maxLengths: { name: 128, mode: 32, config_json: 8192 },
     defaults: { config_json: '{}', enabled: 1 },
     selectSql: 'SELECT * FROM rules ORDER BY id LIMIT ? OFFSET ?',
     countSql: 'SELECT COUNT(*) AS c FROM rules',
@@ -112,6 +116,7 @@ const EDITABLE = {
     required: ['name', 'trigger_condition', 'visual_style'],
     strings: ['name', 'trigger_condition', 'visual_style'],
     booleans: ['enabled'],
+    maxLengths: { name: 128, trigger_condition: 256, visual_style: 128 },
     defaults: { enabled: 1 },
     selectSql: 'SELECT * FROM expressions ORDER BY id LIMIT ? OFFSET ?',
     countSql: 'SELECT COUNT(*) AS c FROM expressions',
@@ -121,6 +126,38 @@ const EDITABLE = {
     getSql: 'SELECT * FROM expressions WHERE id = ?'
   }
 };
+
+// Exported so tests can assert exact per-field caps.
+const MAX_LENGTHS = Object.fromEntries(
+  Object.entries(EDITABLE).map(([collection, meta]) => [collection, meta.maxLengths])
+);
+
+function mapConstraintError(err) {
+  if (!(err instanceof Error)) return err;
+  const text = `${err.message || ''} ${err.errstr || ''} ${err.code || ''}`;
+  const unique = /UNIQUE constraint failed:\s*((?:[A-Za-z0-9_]+\.[A-Za-z0-9_]+(?:\s*,\s*)?)+)/i.exec(text);
+  if (unique) {
+    const columns = unique[1].split(',').map((part) => part.trim().split('.').pop()).filter(Boolean);
+    return new HttpError(409, 'conflict', `duplicate value for ${columns.join(', ')}`);
+  }
+  const notNull = /NOT NULL constraint failed:\s*([A-Za-z0-9_]+\.[A-Za-z0-9_]+)/i.exec(text);
+  if (notNull) {
+    const col = notNull[1].trim().split('.').pop();
+    return new HttpError(400, 'missing_field', `${col} is required`);
+  }
+  if (/FOREIGN KEY constraint failed|CHECK constraint failed/i.test(text)) {
+    return new HttpError(400, 'invalid_field', 'Constraint validation failed');
+  }
+  return err;
+}
+
+function runWrite(fn) {
+  try {
+    return fn();
+  } catch (err) {
+    throw mapConstraintError(err);
+  }
+}
 
 const statementCache = new WeakMap();
 
@@ -202,18 +239,31 @@ function validateAndCoerce(meta, body, isUpdate) {
       if (!Number.isInteger(num)) throw new HttpError(400, 'invalid_field', `${key} must be an integer`);
       value = num;
     } else if (meta.jsonArrays && meta.jsonArrays.includes(key)) {
+      // Three accepted forms: a JSON array, JSON array text, or comma-separated text.
       let parsed = value;
       if (typeof value === 'string') {
-        try {
-          parsed = JSON.parse(value);
-        } catch {
+        const trimmed = value.trim();
+        if (trimmed.startsWith('[')) {
+          try {
+            parsed = JSON.parse(trimmed);
+          } catch {
+            throw new HttpError(400, 'invalid_field', `${key} must be a JSON array of strings`);
+          }
+        } else if (trimmed.startsWith('{')) {
           throw new HttpError(400, 'invalid_field', `${key} must be a JSON array of strings`);
+        } else {
+          parsed = trimmed.split(',');
         }
       }
       if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string')) {
         throw new HttpError(400, 'invalid_field', `${key} must be a JSON array of strings`);
       }
-      value = JSON.stringify(parsed.map((item) => item.trim()).filter(Boolean));
+      const unique = [];
+      for (const item of parsed) {
+        const cleaned = item.trim();
+        if (cleaned && !unique.includes(cleaned)) unique.push(cleaned);
+      }
+      value = JSON.stringify(unique);
     } else if (meta.jsonObjects && meta.jsonObjects.includes(key)) {
       let parsed = value;
       if (typeof value === 'string') {
@@ -235,6 +285,10 @@ function validateAndCoerce(meta, body, isUpdate) {
       }
       value = String(value).trim();
       if (!value && meta.nullable && meta.nullable.includes(key)) value = null;
+    }
+    const maxLength = meta.maxLengths && meta.maxLengths[key];
+    if (maxLength !== undefined && value !== null && typeof value === 'string' && value.length > maxLength) {
+      throw new HttpError(400, 'field_too_long', `${key} exceeds ${maxLength} characters`);
     }
     out[key] = value;
   }
@@ -334,7 +388,7 @@ function createAdminServer({ config, db, log }) {
       const body = await readJsonBody(req, MAX_ADMIN_BODY_BYTES);
       const values = validateAndCoerce(meta, body, false);
       const params = meta.columns.map((c) => values[c] !== undefined ? values[c] : null);
-      const info = stmts.insert.run(...params, Date.now());
+      const info = runWrite(() => stmts.insert.run(...params, Date.now()));
       const row = stmts.get.get(Number(info.lastInsertRowid));
       sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid), row });
       return;
@@ -343,15 +397,16 @@ function createAdminServer({ config, db, log }) {
       const existing = stmts.get.get(id);
       if (!existing) throw new HttpError(404, 'not_found', 'Row not found');
       const body = await readJsonBody(req, MAX_ADMIN_BODY_BYTES);
+      if (!Object.keys(body).length) throw new HttpError(400, 'empty_update', 'At least one field is required');
       const base = Object.fromEntries(meta.columns.map((c) => [c, existing[c]]));
       const values = validateAndCoerce(meta, Object.assign({}, base, body), true);
       const params = meta.columns.map((c) => values[c] !== undefined ? values[c] : null);
-      stmts.update.run(...params, Date.now(), id);
+      runWrite(() => stmts.update.run(...params, Date.now(), id));
       sendJson(res, 200, { ok: true, row: stmts.get.get(id) });
       return;
     }
     if (method === 'DELETE' && id !== null) {
-      const info = stmts.delete.run(id);
+      const info = runWrite(() => stmts.delete.run(id));
       if (info.changes === 0) throw new HttpError(404, 'not_found', 'Row not found');
       sendJson(res, 200, { ok: true, deleted: true });
       return;
@@ -423,4 +478,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { createAdminServer, main, validateAndCoerce, EDITABLE, READ_ONLY, MAX_LIMIT, MAX_ADMIN_BODY_BYTES };
+module.exports = { createAdminServer, main, validateAndCoerce, mapConstraintError, EDITABLE, READ_ONLY, MAX_LIMIT, MAX_ADMIN_BODY_BYTES, MAX_LENGTHS };

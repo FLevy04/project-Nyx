@@ -110,6 +110,9 @@ function validate(config) {
     throw new Error('Invalid overlay.target: expected non-empty string of at most 64 chars');
   }
   parseInteger(config.admin.port, 'admin.port', 1, 65535);
+  if (config.admin.enabled && config.admin.port === config.server.port) {
+    throw new Error('Invalid ADMIN_PORT: must differ from PORT');
+  }
   if (!Array.isArray(config.modes) || config.modes.length === 0) {
     throw new Error('Invalid modes: expected non-empty array');
   }

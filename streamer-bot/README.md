@@ -49,7 +49,7 @@ Error responses use `{ "ok": false, "error": { "code": "...", "message": "..." }
 3. In a C# Code action, paste `HttpSender.cs` and `NyxAction.cs` into the same action (types are declared at top level for C# script compatibility; if your Streamer.bot version uses `import` directives instead of `using`, replace them accordingly).
 4. Build an `EventPayload` from the trigger arguments and call:
    `await NyxAction.ExecuteAsync(sender, payload, (key, value) => CPH.set(key, value));`
-   Optional arguments: `replyKey = "nyx.replyText"`, `overlayKey = "nyx.overlayJson"`, `argumentPrefix = "nyx"`, `maxExpressions = 3`. Bind `sender` to `new BackendHttpSender("http://127.0.0.1:8787", "<token>")` (optional third argument: `TimeSpan? timeout`, default 10s).
+   Optional arguments: `replyKey = "nyx.replyText"`, `overlayKey = "nyx.overlayJson"`, `argumentPrefix = "nyx"`, `maxExpressions = 3`. Bind `sender` to `new BackendHttpSender("http://<BACKEND_HOST>:<BACKEND_PORT>", "<token>")` (optional third argument: `TimeSpan? timeout`, default 10s). This URL must match the backend's `HOST`/`PORT` (default `127.0.0.1:8787`); if you change `PORT` or `ADMIN_PORT`, restart the processes and update this C# URL to match.
 5. Route the configured reply property to YouTube chat (only when `response.Reply` is non-empty) and the overlay property / named arguments as described below.
 
 ## Routing overlay commands
