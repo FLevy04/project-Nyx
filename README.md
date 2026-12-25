@@ -106,6 +106,8 @@ Endpoints: `GET /api/status` (counts, db path, schemaVersion, phase, `writable: 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
 | `503 provider_unavailable` | Missing `GROQ_API_KEY`/`GROQ_MODEL` (or `DOMESTIC_*` for proactive) | Set the credentials in `.env`, restart the backend |
+| `502 provider_error` | Provider rejected the request (wrong model id, revoked key, or upstream error) | Read the new `body` field in the backend log, list models with `GET /openai/v1/models`, then fix `GROQ_MODEL`/`GROQ_API_KEY` |
+| C# logs `Nyx reply: ...` but nothing appears in chat | The C# action only sets `%nyx.replyText%`; it does not send chat itself | Add a `YouTube Send Message` (or `Twitch Send Message`) sub-action after the C# with `%nyx.replyText%`, guarded by a non-empty check. Inspect `Action History → Inspect Variables After Run` to confirm the variable exists |
 | `429 provider_rate_limited` | Provider quota exceeded | Wait or raise quota; the event is still persisted and retrying the same `eventId` is safe |
 | `503 database_busy` | Another writer holds the DB (admin running during a stream, or a second backend on the same `DB_PATH`) | Stop the admin / duplicate backend, then retry the same `eventId` |
 | Reply always null / `mode: "none"` | Empty `TRIGGER_NAMES` and empty `rules.trigger_names` (the #1 gotcha); greeting/proactive disabled; or the message never addressed the persona | Set trigger names in `.env` or the `rules` row, enable desired modes, or say the name explicitly |

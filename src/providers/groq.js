@@ -2,6 +2,22 @@
 
 const { ProviderError } = require('./errors');
 
+// Read a provider error body once for diagnostics without assuming a JSON body.
+async function readErrorBody(response) {
+  try {
+    if (typeof response.text === 'function') {
+      const text = await response.text();
+      return String(text || '').slice(0, 500);
+    }
+    if (typeof response.json === 'function') {
+      return JSON.stringify(await response.json()).slice(0, 500);
+    }
+  } catch {
+    // Diagnostics must never mask the provider error itself.
+  }
+  return '';
+}
+
 function createGroqProvider(config, log) {
   const { apiKey, model, baseUrl } = config.providerSettings.quality;
   const { timeoutMs, temperature } = config.reactive;
@@ -39,8 +55,9 @@ function createGroqProvider(config, log) {
       throw new ProviderError(429, 'provider_rate_limited', 'Quality provider rate limit reached');
     }
     if (!response.ok) {
-      if (log) log.error('quality provider error', { status: response.status });
-      throw new ProviderError(502, 'provider_error', 'Quality provider returned an error');
+      const detail = await readErrorBody(response);
+      if (log) log.error('quality provider error', { status: response.status, body: detail });
+      throw new ProviderError(502, 'provider_error', `Quality provider returned HTTP ${response.status}`);
     }
 
     let data;
