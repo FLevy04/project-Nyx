@@ -2,7 +2,7 @@
 
 ## Target environment
 
-Node >= 22.5 (recommended 24 LTS), built-in `node:sqlite`, **zero runtime npm dependencies**. Designed for Intel Atom (2009), 2 GB RAM, Debian 13 headless; runs only during streams.
+Node >= 22.13 (recommended 24 LTS; Node 22.5–22.12 needs `--experimental-sqlite`), built-in `node:sqlite`, **zero runtime npm dependencies**. Designed for Intel Atom (2009), 2 GB RAM, Debian 13 headless; runs only during streams.
 
 ## Backend
 
@@ -30,7 +30,7 @@ To move the backend to 4060 and the admin to 4061, set `PORT=4060` and `ADMIN_PO
 
 ## Streamer.bot
 
-Paste `streamer-bot/HttpSender.cs` and `streamer-bot/NyxAction.cs` into a C# Code action and wire outputs as described in `streamer-bot/README.md`. C# is transport-only; verify it inside Streamer.bot (it is not covered by `npm test`).
+Paste `streamer-bot/HttpSender.cs`, `streamer-bot/NyxAction.cs`, and `streamer-bot/NyxChatAction.cs` into **one** `Execute C# Code` sub-action, then wire outputs as described in `streamer-bot/README.md`. The chat/overlay sends are separate sub-actions after the C# block, not additional C# blocks. C# is transport-only; verify it inside Streamer.bot (it is not covered by `npm test`).
 
 ## Admin (on demand only)
 

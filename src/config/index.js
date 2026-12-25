@@ -153,7 +153,7 @@ function loadConfig(options = {}) {
       },
       cheap: {
         apiKey: env.DOMESTIC_API_KEY || '',
-        baseUrl: env.DOMESTIC_BASE_URL || '',
+        baseUrl: (env.DOMESTIC_BASE_URL || '').trim(),
         model: env.DOMESTIC_MODEL || ''
       }
     }
@@ -181,7 +181,9 @@ function loadConfig(options = {}) {
   if (env.REACTIVE_TIMEOUT_MS !== undefined) {
     config.reactive.timeoutMs = parseInteger(env.REACTIVE_TIMEOUT_MS, 'reactive.timeoutMs', 100, 60000);
   }
-  if (env.GROQ_BASE_URL !== undefined) config.providerSettings.quality.baseUrl = env.GROQ_BASE_URL;
+  // An empty .env value must not erase the built-in Groq endpoint.
+  const groqBaseUrl = env.GROQ_BASE_URL === undefined ? '' : String(env.GROQ_BASE_URL).trim();
+  if (groqBaseUrl) config.providerSettings.quality.baseUrl = groqBaseUrl;
   if (env.GREETING_ENABLED !== undefined) {
     config.greeting.enabled = parseBoolean(env.GREETING_ENABLED, 'GREETING_ENABLED');
   }

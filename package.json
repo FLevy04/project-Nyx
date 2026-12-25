@@ -5,7 +5,7 @@
   "description": "Generic virtual-character brain backend and Streamer.bot transport skeleton",
   "main": "src/index.js",
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "start": "node src/index.js",

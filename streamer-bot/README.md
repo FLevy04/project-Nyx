@@ -3,8 +3,9 @@
 Thin HTTP bridge executed inside Streamer.bot. All decisions, lore, and memory live in the NodeJS backend.
 
 ## Files
-- `HttpSender.cs` — `EventPayload`, `BackendResponse`, and `BackendHttpSender` (POST JSON with optional `X-Backend-Token`).
+- `HttpSender.cs` — `EventUser`, `EventPayload`, `BackendResponse`, and `BackendHttpSender` (POST JSON with optional `X-Backend-Token`, Newtonsoft.Json).
 - `NyxAction.cs` — `NyxAction.ExecuteAsync(...)` forwards one event and publishes flat outputs plus named overlay arguments.
+- `NyxChatAction.cs` — the `CPHInline` entry point/example for a chat trigger. This is the file Streamer.bot actually executes.
 
 ## HTTP contract
 
@@ -18,10 +19,13 @@ Thin HTTP bridge executed inside Streamer.bot. All decisions, lore, and memory l
   "source": "streamer.bot",
   "user": { "id": "viewer-id", "name": "viewer-name" },
   "message": "hello",
+  "summary": "optional short activity summary",
   "timestamp": 1766448000000,
   "meta": {}
 }
 ```
+
+`user` must be nested. For non-chat events (`gacha`, `patpat`, `donation`) send `summary` and/or `payload` instead of `message`.
 
 Response (`mode: "reactive"` carries a clean `reply` when a trigger fires; `duplicate` is `true` on a retried `eventId`, and `meta.skipped` can be `already_replied`, `cooldown`, `in_flight`, or `empty_reply`):
 
@@ -45,12 +49,13 @@ Error responses use `{ "ok": false, "error": { "code": "...", "message": "..." }
 
 ## Setup in Streamer.bot
 1. Start the NodeJS backend (`npm start`) and note its host/port and `BACKEND_TOKEN` (if set).
-2. Create custom properties to hold outputs: `nyx.replyText` and `nyx.overlayJson`.
-3. In a C# Code action, paste `HttpSender.cs` and `NyxAction.cs` into the same action (types are declared at top level for C# script compatibility; if your Streamer.bot version uses `import` directives instead of `using`, replace them accordingly).
-4. Build an `EventPayload` from the trigger arguments and call:
-   `await NyxAction.ExecuteAsync(sender, payload, (key, value) => CPH.set(key, value));`
-   Optional arguments: `replyKey = "nyx.replyText"`, `overlayKey = "nyx.overlayJson"`, `argumentPrefix = "nyx"`, `maxExpressions = 3`. Bind `sender` to `new BackendHttpSender("http://<BACKEND_HOST>:<BACKEND_PORT>", "<token>")` (optional third argument: `TimeSpan? timeout`, default 10s). This URL must match the backend's `HOST`/`PORT` (default `127.0.0.1:8787`); if you change `PORT` or `ADMIN_PORT`, restart the processes and update this C# URL to match.
-5. Route the configured reply property to YouTube chat (only when `response.Reply` is non-empty) and the overlay property / named arguments as described below.
+2. In Streamer.bot, create **one** `Execute C# Code` sub-action for the chat event. Paste `HttpSender.cs`, `NyxAction.cs`, and `NyxChatAction.cs` into that **same code box**. Streamer.bot compiles them together; do not split the transport into a second C# sub-action.
+3. Edit the `BackendUrl` and `BackendToken` constants at the top of `CPHInline` in `NyxChatAction.cs` to match `.env` (`HOST`/`PORT`, default `http://127.0.0.1:8787`). Rebuild the action after changing them.
+4. The wrapper calls:
+   `NyxAction.ExecuteAsync(_sender, payload, (key, value) => CPH.SetArgument(key, value)).GetAwaiter().GetResult();`
+   Optional arguments: `replyKey = "nyx.replyText"`, `overlayKey = "nyx.overlayJson"`, `argumentPrefix = "nyx"`, `maxExpressions = 3`. `BackendHttpSender` defaults to a 10s timeout; keep it above the backend `REACTIVE_TIMEOUT_MS` (4s).
+5. Route `%nyx.replyText%` to chat (only when non-empty) and map `%nyx.expression0Name%` etc. to your VTube Studio/OBS actions as described below. Send chat and overlay in **separate sub-actions after** the C# sub-action; they are not additional C# blocks.
+6. If the backend fails or times out, the wrapper clears the output arguments so the previous reply cannot be re-sent by a later run.
 
 ## Routing overlay commands
 

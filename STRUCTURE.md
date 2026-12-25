@@ -37,6 +37,7 @@ project-nyx/
 │   └── utils/
 │
 ├── streamer-bot/             # C# side (thin transport, for Streamer.bot)
+│   ├── NyxChatAction.cs       # CPHInline entry point (chat trigger)
 │   ├── NyxAction.cs           # main action executed inside Streamer.bot
 │   ├── HttpSender.cs          # HTTP client (forward events, read replies)
 │   └── README.md              # install/run instructions in Streamer.bot

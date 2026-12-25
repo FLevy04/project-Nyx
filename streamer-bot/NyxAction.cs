@@ -1,8 +1,7 @@
-#nullable enable
 using System;
-using System.Collections.Generic;
-using System.Text.Json;
 using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 /// <summary>
 /// Thin Streamer.bot action: forwards one event to the backend and publishes
@@ -20,12 +19,23 @@ public static class NyxAction
         string argumentPrefix = "nyx",
         int maxExpressions = 3)
     {
-        BackendResponse response = await sender.SendEventAsync(payload).ConfigureAwait(false);
+        BackendResponse response;
+        try
+        {
+            response = await sender.SendEventAsync(payload).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Streamer.bot arguments persist between runs: never leave stale
+            // reply/overlay values behind when the backend fails or times out.
+            ClearOutputs(setOutput, replyKey, overlayKey, argumentPrefix, maxExpressions);
+            throw;
+        }
 
         setOutput(replyKey, response.Reply ?? string.Empty);
         setOutput(
             overlayKey,
-            response.Overlay is null ? "[]" : JsonSerializer.Serialize(response.Overlay));
+            response.Overlay == null ? "[]" : response.Overlay.ToString(Formatting.None));
 
         string prefix = string.IsNullOrWhiteSpace(argumentPrefix) ? "nyx" : argumentPrefix.Trim();
         int limit = maxExpressions < 0 ? 0 : maxExpressions;
@@ -36,26 +46,28 @@ public static class NyxAction
         bool typingActive = IsProviderSource(response.Meta);
         int count = 0;
 
-        if (response.Overlay is not null)
+        if (response.Overlay != null)
         {
-            foreach (JsonElement command in response.Overlay)
+            foreach (JToken token in response.Overlay)
             {
-                if (command.ValueKind != JsonValueKind.Object) continue;
+                JObject command = token as JObject;
+                if (command == null) continue;
 
                 if (IsTypingActive(command)) typingActive = true;
                 if (count >= limit) continue;
 
-                if (!TryString(command, "type", out string commandType) ||
+                string commandType;
+                if (!TryString(command, "type", out commandType) ||
                     !string.Equals(commandType, "expression", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
-                string slot = prefix + ".expression" + count.ToString() + ".";
-                setOutput(slot + "Name", TryString(command, "name", out string name) ? name : string.Empty);
-                setOutput(slot + "Style", TryString(command, "style", out string style) ? style : string.Empty);
-                setOutput(slot + "Target", TryString(command, "target", out string target) ? target : string.Empty);
-                setOutput(slot + "DurationMs", TryString(command, "durationMs", out string duration) ? duration : string.Empty);
+                string slot = prefix + ".expression" + count.ToString();
+                setOutput(slot + "Name", GetString(command, "name"));
+                setOutput(slot + "Style", GetString(command, "style"));
+                setOutput(slot + "Target", GetString(command, "target"));
+                setOutput(slot + "DurationMs", GetString(command, "durationMs"));
                 count++;
             }
         }
@@ -63,7 +75,7 @@ public static class NyxAction
         // Streamer.bot arguments persist between runs: clear every unused slot.
         for (int i = count; i < limit; i++)
         {
-            string slot = prefix + ".expression" + i.ToString() + ".";
+            string slot = prefix + ".expression" + i.ToString();
             setOutput(slot + "Name", string.Empty);
             setOutput(slot + "Style", string.Empty);
             setOutput(slot + "Target", string.Empty);
@@ -76,33 +88,81 @@ public static class NyxAction
         return response;
     }
 
-    private static bool IsProviderSource(Dictionary<string, JsonElement>? meta)
+    /// <summary>
+    /// Clears every argument this transport can set. Call this in your own
+    /// catch block as a second safety net, or when reusing a C# action.
+    /// </summary>
+    public static void ClearOutputs(
+        Action<string, string> setOutput,
+        string replyKey = "nyx.replyText",
+        string overlayKey = "nyx.overlayJson",
+        string argumentPrefix = "nyx",
+        int maxExpressions = 3)
     {
-        if (meta is null || !meta.TryGetValue("source", out JsonElement source)) return false;
-        return source.ValueKind == JsonValueKind.String &&
-               string.Equals(source.GetString(), "provider", StringComparison.OrdinalIgnoreCase);
+        string prefix = string.IsNullOrWhiteSpace(argumentPrefix) ? "nyx" : argumentPrefix.Trim();
+        int limit = maxExpressions < 0 ? 0 : maxExpressions;
+
+        setOutput(replyKey, string.Empty);
+        setOutput(overlayKey, "[]");
+        setOutput(prefix + ".mode", string.Empty);
+        setOutput(prefix + ".duplicate", "false");
+        setOutput(prefix + ".typing", "false");
+        setOutput(prefix + ".expressionCount", "0");
+
+        for (int i = 0; i < limit; i++)
+        {
+            string slot = prefix + ".expression" + i.ToString();
+            setOutput(slot + "Name", string.Empty);
+            setOutput(slot + "Style", string.Empty);
+            setOutput(slot + "Target", string.Empty);
+            setOutput(slot + "DurationMs", string.Empty);
+        }
     }
 
-    private static bool IsTypingActive(JsonElement command)
+    private static bool IsProviderSource(JObject meta)
     {
-        if (!TryString(command, "type", out string type) ||
+        if (meta == null) return false;
+
+        JToken source;
+        if (!meta.TryGetValue("source", out source)) return false;
+        return source.Type == JTokenType.String &&
+               string.Equals(source.Value<string>(), "provider", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsTypingActive(JObject command)
+    {
+        string type;
+        if (!TryString(command, "type", out type) ||
             !string.Equals(type, "typing", StringComparison.OrdinalIgnoreCase)) return false;
-        return command.TryGetProperty("active", out JsonElement active) &&
-               active.ValueKind == JsonValueKind.True;
+
+        JToken active;
+        return command.TryGetValue("active", out active) &&
+               active.Type == JTokenType.Boolean &&
+               active.Value<bool>();
     }
 
-    private static bool TryString(JsonElement obj, string property, out string value)
+    private static string GetString(JObject obj, string property)
+    {
+        string value;
+        return TryString(obj, property, out value) ? value : string.Empty;
+    }
+
+    private static bool TryString(JObject obj, string property, out string value)
     {
         value = string.Empty;
-        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(property, out JsonElement element)) return false;
-        if (element.ValueKind == JsonValueKind.String)
+        if (obj == null) return false;
+
+        JToken element;
+        if (!obj.TryGetValue(property, out element)) return false;
+
+        if (element.Type == JTokenType.String)
         {
-            value = element.GetString() ?? string.Empty;
+            value = element.Value<string>() ?? string.Empty;
             return true;
         }
-        if (element.ValueKind == JsonValueKind.Number)
+        if (element.Type == JTokenType.Integer || element.Type == JTokenType.Float)
         {
-            value = element.GetRawText();
+            value = element.ToString();
             return true;
         }
         return false;

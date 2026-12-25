@@ -6,7 +6,7 @@
 - C# stays transport-only; all logic lives in the NodeJS backend.
 
 ## Conventions
-- Node >= 22.5 (`node:sqlite`, no npm dependencies), CommonJS, `'use strict'`, 2-space indent.
+- Node >= 22.13 (`node:sqlite`, no npm dependencies), CommonJS, `'use strict'`, 2-space indent.
 - Prepared statements are cached per database handle (`WeakMap`).
 - A persistence write transaction must never span an `await`, provider call, or HTTP request.
 - Mode priority: reactive > greeting > proactive. Overlay never fires on `mode: "none"`. Cooldowns are claimed **before** any provider await.

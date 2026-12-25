@@ -2,75 +2,92 @@
 
 This is an example wiring guide. `"Astra"` below is an obvious fictional placeholder; no persona name lives in C# or NodeJS source. The C# side is **transport only**: no persona strings, no lore, no decision logic. See `streamer-bot/README.md` for the full named-argument table and routing layout.
 
-## 1. Paste the transport files
+## 1. Paste the transport files into ONE C# sub-action
 
-In Streamer.bot, create a C# Code action and paste `streamer-bot/HttpSender.cs` and `streamer-bot/NyxAction.cs` **into the same action** (types are top-level for C# script compatibility; if your version uses `import` directives instead of `using`, replace them accordingly).
+In Streamer.bot, create **one** `Execute C# Code` sub-action and paste these three files into the **same code box**:
+
+- `streamer-bot/HttpSender.cs`
+- `streamer-bot/NyxAction.cs`
+- `streamer-bot/NyxChatAction.cs` (contains `public class CPHInline` / `Execute()`)
+
+Do not split them into two C# sub-actions. The classes compile together and the wrapper is the only entry point.
+
+Then edit the constants at the top of `NyxChatAction.cs`:
+
+```csharp
+private const string BackendUrl = "http://127.0.0.1:8787";
+private const string BackendToken = ""; // same value as BACKEND_TOKEN in .env
+```
+
+Rebuild the action after changing either value.
 
 ## 2. Stable `eventId` (critical)
 
-Duplicate protection and reply-state retries only work when retries carry the **same** `eventId`. Use the incoming YouTube chat message id; do **not** generate a random `Guid` per attempt. The exact argument key depends on your Streamer.bot version - inspect the trigger's arguments in the UI and adjust the key list below.
+Duplicate protection and reply-state retries only work when retries carry the **same** `eventId`. The wrapper uses the incoming message id first:
 
-```csharp
-string EventIdFromArgs(IDictionary<string, object> args)
-{
-    foreach (var key in new[] { "messageId", "msgId", "id" })
-        if (args.TryGetValue(key, out var v) && v != null && !string.IsNullOrWhiteSpace(v.ToString()))
-            return v.ToString();
+- YouTube: `messageId`
+- Twitch: `msgId`
+- fallback: `id`
 
-    // Fallback: stable-enough deterministic id (NOT a random Guid).
-    var basis = $"{args["user"]}|{args["message"]}|{args["messageTimestamp"]}";
-    using var sha = System.Security.Cryptography.SHA256.Create();
-    return "fb-" + Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(basis)));
-}
-```
+If none exists, `NyxChatAction.cs` hashes `userId|message|publishedAt` deterministically. It never generates a random Guid. Do not replace that fallback with `Guid.NewGuid()`.
 
 ## 3. Call site for a chat event
 
+The complete call site lives in `NyxChatAction.cs`; the important part is:
+
 ```csharp
-// inside the Code action, after the files are pasted
-var sender = new BackendHttpSender("http://<BACKEND_HOST>:<BACKEND_PORT>", "<BACKEND_TOKEN>");
 var payload = new EventPayload
 {
     Type      = "chat",
     Source    = "streamer.bot",
-    EventId   = EventIdFromArgs(args),
-    UserId    = <viewer id>,
-    UserName  = <viewer name>,
-    Message   = <message>,
-    Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-    Channel   = <channel>
+    EventId   = eventId,
+    Channel   = channel,
+    User      = new EventUser { Id = userId, Name = userName },
+    Message   = message,
+    Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
 };
-var response = await NyxAction.ExecuteAsync(sender, payload, (k, v) => CPH.SetArgument(k, v));
+
+var response = NyxAction
+    .ExecuteAsync(_sender, payload, (key, value) => CPH.SetArgument(key, value))
+    .GetAwaiter()
+    .GetResult();
 ```
 
-Replace `<BACKEND_HOST>`, `<BACKEND_PORT>`, and `<BACKEND_TOKEN>` with your `.env` values (`HOST`, `PORT`, `BACKEND_TOKEN`). Adjust `CPH.SetArgument` if your Streamer.bot version exposes a different argument setter.
+`user` must be a nested object (`EventUser`). Do not send `userId`/`userName` at the top level of the payload; the backend uses `body.user`.
+
+The wrapper uses `CPH.TryGetArg(...)` instead of reading `args["..."]` directly, and it uses `CPH.SetArgument`, not `CPH.set`.
 
 ## 4. Non-chat events (gacha / patpat / donation)
 
-Send the same envelope with a different `Type`, an optional short `Summary`, and/or a `Payload` object:
+Reuse the same transport classes in a second action with the appropriate trigger, and change the payload type:
 
 ```csharp
 var activity = new EventPayload
 {
     Type      = "gacha",                  // or "patpat", "donation"
     Source    = "streamer.bot",
-    EventId   = <stable activity id>,
-    UserId    = <viewer id>,
-    UserName  = <viewer name>,
+    EventId   = stableActivityId,
+    User      = new EventUser { Id = userId, Name = userName },
     Summary   = "lost 1000 points",
-    Payload   = new Dictionary<string, object> { { "outcome", "lost" }, { "delta", -1000 } },
+    Payload   = new Dictionary<string, object> {
+        { "outcome", "lost" },
+        { "delta", -1000 }
+    },
     Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
 };
-var activityResponse = await NyxAction.ExecuteAsync(sender, activity, (k, v) => CPH.SetArgument(k, v));
+
+var activityResponse = await NyxAction
+    .ExecuteAsync(sender, activity, (key, value) => CPH.SetArgument(key, value));
 ```
 
 `Summary` is short and human-readable so it costs fewer tokens and reads clearly in the prompt; `Payload` keeps structured details for grounding. Chat text itself is still captured separately by the chat-event action, so activity never replaces the chat stream.
 
 ## 5. Routing after the call
 
-- Toggle the "typing" VTube Studio expression **ON before** the HTTP call and **OFF after** it. The `typing` commands inside the response arrive together after the LLM finishes, so they are a hint only, not a usable timer (cross-reference `streamer-bot/README.md`; set `overlay.typingToggle: false` in `src/config/default.json` if you toggle in the action).
-- Send `%nyx.replyText%` to YouTube chat **only when non-empty** (and check `%nyx.duplicate%` if you want to ignore retries).
+- Toggle the "typing" VTube Studio expression **ON before** the C# sub-action and **OFF after** it. The `typing` commands inside the response arrive together after the LLM finishes, so they are a hint only, not a usable timer (cross-reference `streamer-bot/README.md`; set `overlay.typingToggle: false` in `src/config/default.json` if you toggle in the action).
+- Add a separate **YouTube → Send Message** sub-action using `%nyx.replyText%`, guarded by a non-empty check. This is not another C# sub-action.
 - Chain one static sub-action per expression you own: `if %nyx.expression0Name% == <name>` -> Run Action `VTS: <name>`, then Delay `%nyx.expression0DurationMs%` and reset the hotkey/expression. `%nyx.expression0Style%` is the opaque identifier you put in `expressions.visual_style`. Repeat for `expression1Name` / `expression2Name` as needed; see `streamer-bot/README.md` for the full argument table and stale-slot clearing rules.
+- If the backend fails or times out, `NyxAction` clears `nyx.replyText`, `nyx.overlayJson`, and every expression slot so a previous reply cannot be sent by a later run.
 
 ## 6. Sanity test without a stream
 

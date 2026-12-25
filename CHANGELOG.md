@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+- Streamer.bot transport now sends viewer identity as nested `user: { id, name }`, so chat events no longer fall back to `anonymous`.
+- Added `streamer-bot/NyxChatAction.cs` (`CPHInline` entry point) and switched the C# transport to `Newtonsoft.Json` (shipped with Streamer.bot).
+- Overlay argument names now match the documented contract (`nyx.expression0Name`, not `nyx.expression0.Name`).
+- Backend failures/timeouts clear all published C# output arguments, preventing stale replies from being sent on a later run.
+- Empty `GROQ_BASE_URL=` no longer erases the built-in Groq endpoint.
+- Legacy top-level `userId`/`userName` payloads are accepted for backward compatibility.
+- Node engine minimum raised to 22.13 because `node:sqlite` needs `--experimental-sqlite` on 22.5–22.12.
+
 ## [0.6.0] - 2026-12-24
 
 ### Added

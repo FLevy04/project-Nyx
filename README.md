@@ -7,7 +7,7 @@ All identity and lore live in `.env`, JSON config, and SQLite — never in sourc
 ## Current status: Phase 6 (Admin tooling)
 
 Implemented:
-- NodeJS HTTP server (`GET /health`, `POST /events`) with no runtime npm dependencies (uses built-in `node:sqlite`, Node >= 22.5, recommended Node 24 LTS).
+- NodeJS HTTP server (`GET /health`, `POST /events`) with no runtime npm dependencies (uses built-in `node:sqlite`, Node >= 22.13, recommended Node 24 LTS).
 - Config loading and validation (`.env` + `src/config/default.json`).
 - SQLite schema (v4) for automatic and editable data worlds, idempotent event writes, v1→v2, v2→v3, and v3→v4 migrations, and retryable reply states (`none`/`pending`/`replied`/`failed`) on both `chat_history` and `snapshots`.
 - Reactive mode: name-triggered replies via Groq with Tier-1 core lore + keyword-selected Tier-2 knowledge, user-status shielding, curated per-user overrides, clean text shaping (200-char limit, no emoji), and a cooldown claimed before the provider call.
@@ -24,7 +24,8 @@ Optional on-demand LAN admin (`admin/`) is available as a separate process; it i
 
 ```sh
 npm test
-cp .env.example .env        # set TRIGGER_NAMES, GROQ_API_KEY, GROQ_MODEL, DB_PATH, BACKEND_TOKEN
+cp .env.example .env        # PowerShell: Copy-Item .env.example .env
+# set TRIGGER_NAMES, GROQ_API_KEY, GROQ_MODEL, DB_PATH, BACKEND_TOKEN
 npm run seed                # initialize DB + generic rule templates
 npm start                   # or: npm run dev
 ```
@@ -92,11 +93,11 @@ Endpoints: `GET /api/status` (counts, db path, schemaVersion, phase, `writable: 
 
 ## Prerequisites
 
-- **Node.js >= 22.5** (recommended 24 LTS): required because `node:sqlite` is used with no fallback. Check with `node --version`.
+- **Node.js >= 22.13** (recommended 24 LTS): required because `node:sqlite` is used with no fallback. Node 22.5–22.12 needs `--experimental-sqlite`; avoid those versions. Check with `node --version`.
 - **No `npm install`**: zero runtime dependencies. This keeps idle memory low and startup fast on the target hardware (Intel Atom 2009, 2 GB RAM). See `docs/setup.md` for detailed environment notes.
 - **SQLite**: provided by Node itself; no DB server to install. The file at `DB_PATH` (`data/nyx.db` by default) is created automatically on first start.
 - **LLM provider**: quality (Groq-compatible OpenAI chat completions) for reactive replies and loyal-user greetings, plus a cheap OpenAI-compatible endpoint for proactive. Reactive mode requires `GROQ_API_KEY` and `GROQ_MODEL`; without them a triggered event returns `503 provider_unavailable`. Everything else (persistence, snapshot, procedural greetings, overlay, admin) works without provider credentials. `DOMESTIC_*` is only needed when `PROACTIVE_ENABLED=true`.
-- **Streamer.bot** (only for a live stream): a version supporting C# code actions with top-level `using` directives. The C# transport is not covered by `npm test` and must be verified inside Streamer.bot; see `docs/csharp-example.md`.
+- **Streamer.bot** (only for a live stream): a version supporting C# code actions and `Newtonsoft.Json` (shipped with Streamer.bot). Paste `HttpSender.cs`, `NyxAction.cs`, and `NyxChatAction.cs` into one `Execute C# Code` sub-action; the C# transport is not covered by `npm test` and must be verified inside Streamer.bot. See `docs/csharp-example.md`.
 - **OS**: Windows and Linux both work; `scripts/backup-db.sh` is POSIX sh (use Git Bash or WSL on Windows). No Docker, no build step.
 - **Disk/permissions**: the process needs write access to the directory holding `DB_PATH` (for the SQLite file and its `-wal`/`-shm` files).
 

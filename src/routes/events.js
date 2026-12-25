@@ -17,6 +17,12 @@ function normalizeEvent(body, config) {
   if (!userInput || typeof userInput !== 'object' || Array.isArray(userInput)) {
     userInput = {};
   }
+  // Backward compatibility: older C# transports sent userId/userName at the
+  // top level instead of nesting them under body.user.
+  if (!userInput.id && !userInput.name &&
+      (body.userId !== undefined || body.userName !== undefined)) {
+    userInput = { id: body.userId, name: body.userName };
+  }
   const userId = String(userInput.id || userInput.name || 'anonymous').trim() || 'anonymous';
   const userName = String(userInput.name || userInput.id || 'anonymous').trim() || 'anonymous';
 

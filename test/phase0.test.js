@@ -13,6 +13,7 @@ const { seed } = require('../scripts/seed');
 const { createBrain } = require('../src/core/brain');
 const { createServer } = require('../src/index');
 const { createLogger } = require('../src/utils/logger');
+const { normalizeEvent } = require('../src/routes/events');
 
 const EXPECTED_TABLES = [
   'users', 'chat_history', 'snapshots', 'memory_auto',
@@ -87,6 +88,43 @@ test('config loads defaults and applies env overrides with validation', () => {
 
     assert.throws(() => loadConfig({ cwd: tmpDir, env: { PORT: '99999' }, envFile: path.join(tmpDir, 'missing.env') }), /Invalid server.port/);
     assert.throws(() => loadConfig({ cwd: tmpDir, env: { ADMIN_ENABLED: 'maybe' }, envFile: path.join(tmpDir, 'missing.env') }), /Invalid ADMIN_ENABLED/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('empty GROQ_BASE_URL falls back to the default provider endpoint', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nyx-config-'));
+  try {
+    const cfg = loadConfig({
+      cwd: tmpDir,
+      env: { GROQ_BASE_URL: '' },
+      envFile: path.join(tmpDir, 'missing.env')
+    });
+    assert.equal(
+      cfg.providerSettings.quality.baseUrl,
+      'https://api.groq.com/openai/v1/chat/completions'
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('legacy top-level userId/userName payloads keep the real viewer identity', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nyx-config-'));
+  try {
+    const cfg = loadConfig({
+      cwd: tmpDir,
+      env: { DB_PATH: path.join(tmpDir, 'test.db') },
+      envFile: path.join(tmpDir, 'missing.env')
+    });
+    const event = normalizeEvent({
+      type: 'chat',
+      userId: 'u1',
+      userName: 'viewer',
+      message: 'hello'
+    }, cfg);
+    assert.deepEqual(event.user, { id: 'u1', name: 'viewer' });
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
