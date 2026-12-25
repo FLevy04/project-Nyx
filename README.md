@@ -52,6 +52,15 @@ curl -X POST http://127.0.0.1:<PORT>/events \
 
 Replace `<PORT>` with the backend `PORT` from `.env` (default `PORT=8787`). If `BACKEND_TOKEN` is set, add `-H "X-Backend-Token: <token>"` to POST requests. If you change `PORT` or `ADMIN_PORT`, restart the processes and update the C# transport URL to match.
 
+Example lore (fictional placeholder "Astra", not shipped as data):
+
+```sh
+npm run seed
+sqlite3 data/nyx.db < docs/lore-example.sql      # or: paste rows via npm run admin
+```
+
+The admin route (`npm run admin`) is recommended for non-technical users. See `docs/lore-example.sql` for the editable rows, `docs/csharp-example.md` for a complete Streamer.bot C# action, and `docs/setup.md` for detailed setup notes.
+
 ## HTTP event contract
 
 `POST /events` accepts:
@@ -80,6 +89,54 @@ ADMIN_ENABLED=true ADMIN_TOKEN=<strong-secret> npm run admin
 `ADMIN_ENABLED=true` without `ADMIN_TOKEN` fails config validation. The listener binds `ADMIN_HOST` (`127.0.0.1` by default) on `ADMIN_PORT` (default `8790`, must differ from `PORT` when admin is enabled); exposing it on the LAN is an explicit opt-in. Every `/api/*` request requires `X-Admin-Token: <ADMIN_TOKEN>` (constant-time comparison over hashes); the static shell contains no data and prompts for the token in-browser (stored in `sessionStorage`). Opening the admin runs schema migrations, so if you bump `db.schemaVersion`, start the admin first (with the stream offline) or the backend afterwards - never in parallel during a stream.
 
 Endpoints: `GET /api/status` (counts, db path, schemaVersion, phase, `writable: true`); read-only `GET /api/users`, `/api/chat?user=`, `/api/events?type=`, `/api/memory`; full CRUD (`POST`/`PUT`/`DELETE`) on `/api/lore-core`, `/api/lore-knowledge`, `/api/responses`, `/api/rules`, `/api/expressions`. Limits: `limit <= 200` (clamped), request body `<= 256 KB` (413), no bulk delete.
+
+## Prerequisites
+
+- **Node.js >= 22.5** (recommended 24 LTS): required because `node:sqlite` is used with no fallback. Check with `node --version`.
+- **No `npm install`**: zero runtime dependencies. This keeps idle memory low and startup fast on the target hardware (Intel Atom 2009, 2 GB RAM). See `docs/setup.md` for detailed environment notes.
+- **SQLite**: provided by Node itself; no DB server to install. The file at `DB_PATH` (`data/nyx.db` by default) is created automatically on first start.
+- **LLM provider**: quality (Groq-compatible OpenAI chat completions) for reactive replies and loyal-user greetings, plus a cheap OpenAI-compatible endpoint for proactive. Reactive mode requires `GROQ_API_KEY` and `GROQ_MODEL`; without them a triggered event returns `503 provider_unavailable`. Everything else (persistence, snapshot, procedural greetings, overlay, admin) works without provider credentials. `DOMESTIC_*` is only needed when `PROACTIVE_ENABLED=true`.
+- **Streamer.bot** (only for a live stream): a version supporting C# code actions with top-level `using` directives. The C# transport is not covered by `npm test` and must be verified inside Streamer.bot; see `docs/csharp-example.md`.
+- **OS**: Windows and Linux both work; `scripts/backup-db.sh` is POSIX sh (use Git Bash or WSL on Windows). No Docker, no build step.
+- **Disk/permissions**: the process needs write access to the directory holding `DB_PATH` (for the SQLite file and its `-wal`/`-shm` files).
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---------|--------------|-----|
+| `503 provider_unavailable` | Missing `GROQ_API_KEY`/`GROQ_MODEL` (or `DOMESTIC_*` for proactive) | Set the credentials in `.env`, restart the backend |
+| `429 provider_rate_limited` | Provider quota exceeded | Wait or raise quota; the event is still persisted and retrying the same `eventId` is safe |
+| `503 database_busy` | Another writer holds the DB (admin running during a stream, or a second backend on the same `DB_PATH`) | Stop the admin / duplicate backend, then retry the same `eventId` |
+| Reply always null / `mode: "none"` | Empty `TRIGGER_NAMES` and empty `rules.trigger_names` (the #1 gotcha); greeting/proactive disabled; or the message never addressed the persona | Set trigger names in `.env` or the `rules` row, enable desired modes, or say the name explicitly |
+| `duplicate: true` + no reply | Already-answered `eventId` (correct behavior) | Ensure Streamer.bot sends a stable message id (YouTube message id), not a random UUID; see `docs/csharp-example.md` |
+| Greeting never appears for a returning viewer | Only `message_count === 1` counts as new; loyal greeting requires `users.status` in `greeting.loyalStatuses` | No code writes `users.status`; set it via admin or SQL |
+| Only one new-viewer greeting during a burst | `greeting.cooldownMs` (30000 ms) is global by design | Lower or disable greeting cooldown in `src/config/default.json` |
+| Proactive stays silent | Opt-in (`PROACTIVE_ENABLED`), needs snapshot activity AND earlier windowed activity within `idleThresholdMs`, plus the escalating cooldown | Enable it, seed activity events, and check `meta.skipped` (`idle`, `proactive_cooldown`) |
+| `overlay` array is empty | `OVERLAY_ENABLED=false`, no matching `expressions` row, or decision was `mode: "none"` (overlay never fires on silent events) | Enable overlay, add a matching expression rule, and check `expressions.enabled` |
+| Typing flashes / does nothing | Typing commands inside the payload arrive after the LLM finishes and are a hint only | Toggle typing in Streamer.bot BEFORE and AFTER the HTTP call; set `overlay.typingToggle: false` |
+| Admin returns `401` | Missing or incorrect `X-Admin-Token` | Pass `X-Admin-Token: <ADMIN_TOKEN>` from `.env` |
+| Admin refuses to start | `ADMIN_ENABLED=false` or empty `ADMIN_TOKEN` | Set both `ADMIN_ENABLED=true` and a non-empty `ADMIN_TOKEN` |
+| `Invalid ADMIN_PORT: must differ from PORT` | Admin and backend configured on the same port with admin enabled | Give `ADMIN_PORT` a distinct value (default 8790 vs backend 8787) |
+| `Database schema version N is newer than supported M` | Older checkout opened a newer database | Use the matching code version or restore a backup |
+| Emoji / non-ASCII garbled in chat | Nothing in the backend emits emoji | Check Streamer.bot and the C# action encoding |
+| Windows: `sh scripts/backup-db.sh` fails | POSIX sh unavailable in plain CMD/PowerShell | Run it from Git Bash or WSL |
+
+## Known limitations
+
+- Tier-2 lore selection is keyword/substring only; there is no embedding/RAG retrieval yet.
+- No data retention: `chat_history` and `snapshots` grow without pruning (plan a manual prune or a future maintenance job).
+- Nothing writes `users.status`; loyal/donor/mod labels are manual (admin or SQL).
+- Single channel, single persona per process; no multi-tenant routing.
+- Proactive is event-driven only (no internal timer); a truly silent chat gets no comment. Its cooldown escalates up to `maxCooldownMs`.
+- Greeting cooldown is global, so newcomers arriving in a burst may not be greeted.
+- Overlay emits logical commands only (`typing`, `expression`); mapping to OBS/VTube Studio sub-actions is the streamer's job and the mapping is static in Streamer.bot.
+- The backend answers only after the LLM finishes: no streaming/partial responses and no push channel (no WebSocket/SSE); clients are request/response only.
+- Admin is on-demand, single-user, offline-only; it edits the same SQLite file as the backend and runs schema migrations when it opens the DB.
+- `memory_auto` exists in the schema but nothing writes or reads it yet.
+- The C# transport is not covered by automated tests.
+- Provider prompts use plain text with untrusted-data framing; there is no content filtering or moderation layer.
+
+Contributing: `CONTRIBUTING.md` · Change history: `CHANGELOG.md`.
 
 ## Renaming
 

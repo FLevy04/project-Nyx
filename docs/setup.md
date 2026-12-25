@@ -13,7 +13,7 @@ npm test
 npm start                   # or npm run dev
 ```
 
-Check `GET http://127.0.0.1:<PORT>/health` (default `PORT=8787`) for `phase`, `schemaVersion`, `modes`, and `eventTypes`. Set `GREETING_ENABLED=true`, `PROACTIVE_ENABLED=true`, and/or `OVERLAY_ENABLED=true` only when ready. Populate `lore_core`, `lore_knowledge`, `responses_unique`, `rules`, and `expressions` via the on-demand admin or SQL (no persona data is baked into source).
+Check `GET http://127.0.0.1:<PORT>/health` (default `PORT=8787`) for `phase`, `schemaVersion`, `modes`, and `eventTypes`. Set `GREETING_ENABLED=true`, `PROACTIVE_ENABLED=true`, and/or `OVERLAY_ENABLED=true` only when ready. Populate `lore_core`, `lore_knowledge`, `responses_unique`, `rules`, and `expressions` via the on-demand admin or SQL (no persona data is baked into source); `docs/lore-example.sql` shows a fictional placeholder example, and `docs/csharp-example.md` shows a complete Streamer.bot C# action.
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
@@ -24,8 +24,8 @@ To move the backend to 4060 and the admin to 4061, set `PORT=4060` and `ADMIN_PO
 
 ## Provider & timeout rules
 
-- Groq (`GROQ_API_KEY`, `GROQ_MODEL`, optional `GROQ_BASE_URL`) handles reactive and loyal-user greetings; `REACTIVE_TIMEOUT_MS=4000`.
-- Domestic (`DOMESTIC_API_KEY`, `DOMESTIC_BASE_URL`, `DOMESTIC_MODEL`) handles proactive replies; `proactive.timeoutMs=4000` in `src/config/default.json`.
+- Groq (`GROQ_API_KEY`, `GROQ_MODEL`, optional `GROQ_BASE_URL`) handles reactive and loyal-user greetings; `REACTIVE_TIMEOUT_MS=4000`. Reactive mode needs **only** `GROQ_API_KEY` and `GROQ_MODEL`; without them a triggered event returns `503 provider_unavailable`.
+- Domestic (`DOMESTIC_API_KEY`, `DOMESTIC_BASE_URL`, `DOMESTIC_MODEL`) handles proactive replies; `proactive.timeoutMs=4000` in `src/config/default.json`. Not needed unless `PROACTIVE_ENABLED=true`.
 - C# transport timeout defaults to 10 s and must stay greater than the backend provider timeout.
 
 ## Streamer.bot

@@ -17,7 +17,9 @@ This document defines the canonical folder layout. The repo is intentionally **g
 ```
 project-nyx/
 ├── README.md                 # project intro + quick start
-├── AGENTS.md                 # product spec + build conventions
+├── CHANGELOG.md              # version history
+├── CONTRIBUTING.md           # contribution ground rules
+├── AGENTS.md                 # product spec + build conventions (local, gitignored)
 ├── STRUCTURE.md              # this file
 ├── .env.example              # template for env (copy to .env)
 ├── .gitignore
@@ -54,7 +56,9 @@ project-nyx/
 │
 └── docs/
     ├── architecture.md        # data-flow & mode details
-    └── setup.md               # environment + hardware setup notes
+    ├── setup.md               # environment + hardware setup notes
+    ├── lore-example.sql       # fictional example lore/rules seed
+    └── csharp-example.md      # complete Streamer.bot C# action example
 ```
 
 ---
