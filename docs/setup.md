@@ -30,7 +30,7 @@ To move the backend to 4060 and the admin to 4061, set `PORT=4060` and `ADMIN_PO
 
 ## Streamer.bot
 
-Paste `streamer-bot/HttpSender.cs`, `streamer-bot/NyxAction.cs`, and `streamer-bot/NyxChatAction.cs` into **one** `Execute C# Code` sub-action, then wire outputs as described in `streamer-bot/README.md`. The chat/overlay sends are separate sub-actions after the C# block, not additional C# blocks. C# is transport-only; verify it inside Streamer.bot (it is not covered by `npm test`).
+Paste `streamer-bot/NyxChatAction.Combined.cs` into **one** `Execute C# Code` sub-action, then wire outputs as described in `streamer-bot/README.md`. The chat/overlay sends are separate sub-actions after the C# block, not additional C# blocks. C# is transport-only; verify it inside Streamer.bot (it is not covered by `npm test`).
 
 ## Admin (on demand only)
 

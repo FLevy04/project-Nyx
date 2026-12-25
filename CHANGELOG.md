@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Fixed
 - Streamer.bot transport now sends viewer identity as nested `user: { id, name }`, so chat events no longer fall back to `anonymous`.
+- Added `streamer-bot/NyxChatAction.Combined.cs`, a one-paste bundle containing the transport, helper, and `CPHInline` entry point.
 - Added `streamer-bot/NyxChatAction.cs` (`CPHInline` entry point) and switched the C# transport to `Newtonsoft.Json` (shipped with Streamer.bot).
 - Overlay argument names now match the documented contract (`nyx.expression0Name`, not `nyx.expression0.Name`).
 - Backend failures/timeouts clear all published C# output arguments, preventing stale replies from being sent on a later run.

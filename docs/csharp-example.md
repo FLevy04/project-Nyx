@@ -4,7 +4,7 @@ This is an example wiring guide. `"Astra"` below is an obvious fictional placeho
 
 ## 1. Paste the transport files into ONE C# sub-action
 
-In Streamer.bot, create **one** `Execute C# Code` sub-action and paste these three files into the **same code box**:
+In Streamer.bot, create **one** `Execute C# Code` sub-action and paste **`streamer-bot/NyxChatAction.Combined.cs`** into the code box. That file already contains all three pieces:
 
 - `streamer-bot/HttpSender.cs`
 - `streamer-bot/NyxAction.cs`

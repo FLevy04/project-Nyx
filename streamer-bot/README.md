@@ -6,6 +6,7 @@ Thin HTTP bridge executed inside Streamer.bot. All decisions, lore, and memory l
 - `HttpSender.cs` — `EventUser`, `EventPayload`, `BackendResponse`, and `BackendHttpSender` (POST JSON with optional `X-Backend-Token`, Newtonsoft.Json).
 - `NyxAction.cs` — `NyxAction.ExecuteAsync(...)` forwards one event and publishes flat outputs plus named overlay arguments.
 - `NyxChatAction.cs` — the `CPHInline` entry point/example for a chat trigger. This is the file Streamer.bot actually executes.
+- `NyxChatAction.Combined.cs` — **recommended for installation**: all three files above merged into one code box (paste only this file).
 
 ## HTTP contract
 
@@ -49,8 +50,8 @@ Error responses use `{ "ok": false, "error": { "code": "...", "message": "..." }
 
 ## Setup in Streamer.bot
 1. Start the NodeJS backend (`npm start`) and note its host/port and `BACKEND_TOKEN` (if set).
-2. In Streamer.bot, create **one** `Execute C# Code` sub-action for the chat event. Paste `HttpSender.cs`, `NyxAction.cs`, and `NyxChatAction.cs` into that **same code box**. Streamer.bot compiles them together; do not split the transport into a second C# sub-action.
-3. Edit the `BackendUrl` and `BackendToken` constants at the top of `CPHInline` in `NyxChatAction.cs` to match `.env` (`HOST`/`PORT`, default `http://127.0.0.1:8787`). Rebuild the action after changing them.
+2. In Streamer.bot, create **one** `Execute C# Code` sub-action for the chat event. Paste `NyxChatAction.Combined.cs` into that code box (or paste all three individual files into the **same** box). Streamer.bot compiles them together; do not split the transport into a second C# sub-action.
+3. Edit the `BackendUrl` and `BackendToken` constants at the top of `CPHInline` in the pasted code to match `.env` (`HOST`/`PORT`, default `http://127.0.0.1:8787`). Rebuild the action after changing them.
 4. The wrapper calls:
    `NyxAction.ExecuteAsync(_sender, payload, (key, value) => CPH.SetArgument(key, value)).GetAwaiter().GetResult();`
    Optional arguments: `replyKey = "nyx.replyText"`, `overlayKey = "nyx.overlayJson"`, `argumentPrefix = "nyx"`, `maxExpressions = 3`. `BackendHttpSender` defaults to a 10s timeout; keep it above the backend `REACTIVE_TIMEOUT_MS` (4s).
