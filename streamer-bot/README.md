@@ -58,6 +58,12 @@ Error responses use `{ "ok": false, "error": { "code": "...", "message": "..." }
 5. Route `%nyx.replyText%` to chat (only when non-empty) and map `%nyx.expression0Name%` etc. to your VTube Studio/OBS actions as described below. Send chat and overlay in **separate sub-actions after** the C# sub-action; they are not additional C# blocks.
 6. If the backend fails or times out, the wrapper clears the output arguments so the previous reply cannot be re-sent by a later run.
 
+### Troubleshooting C# compile errors
+
+- `CS0246 ... BackendHttpSender/EventPayload/EventUser/NyxAction could not be found`: the transport was split across multiple C# sub-actions. Use exactly one `Execute C# Code` and paste `NyxChatAction.Combined.cs`.
+- `CS0012 ... IDynamicMetaObjectProvider ... System.Core`: an older build used `JObject`/`JToken`. Use the current `NyxChatAction.Combined.cs`, which uses `Dictionary<string, object>` instead. If your Streamer.bot still asks for it, add a reference to `System.Core` in the C# code editor.
+- `CS0246 ... Newtonsoft.Json`: add the `Newtonsoft.Json` assembly reference in the C# code editor (Streamer.bot normally ships it).
+
 ## Routing overlay commands
 
 Streamer.bot sub-actions are static and cannot iterate a JSON array. `NyxAction.ExecuteAsync` therefore publishes flat named arguments in addition to the `nyx.overlayJson` blob. All values are strings; `{prefix}` defaults to `nyx`, and `{i}` runs from `0` to `maxExpressions - 1` (default 3):

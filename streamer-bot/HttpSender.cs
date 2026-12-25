@@ -5,7 +5,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 
 /// <summary>Viewer identity nested under the event's "user" key.</summary>
@@ -38,9 +37,9 @@ public sealed class BackendResponse
     public string EventId { get; set; }
     public string Mode { get; set; }
     public string Reply { get; set; }
-    public JArray Overlay { get; set; }
-    public JObject Meta { get; set; }
-    public JToken Error { get; set; }
+    public List<Dictionary<string, object>> Overlay { get; set; }
+    public Dictionary<string, object> Meta { get; set; }
+    public object Error { get; set; }
 }
 
 /// <summary>HTTP transport only. No persona, context, or decision logic.</summary>

@@ -5,13 +5,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 
 /// <summary>Viewer identity nested under the event's "user" key.</summary>
@@ -44,9 +44,9 @@ public sealed class BackendResponse
     public string EventId { get; set; }
     public string Mode { get; set; }
     public string Reply { get; set; }
-    public JArray Overlay { get; set; }
-    public JObject Meta { get; set; }
-    public JToken Error { get; set; }
+    public List<Dictionary<string, object>> Overlay { get; set; }
+    public Dictionary<string, object> Meta { get; set; }
+    public object Error { get; set; }
 }
 
 /// <summary>HTTP transport only. No persona, context, or decision logic.</summary>
@@ -156,7 +156,9 @@ public static class NyxAction
         setOutput(replyKey, response.Reply ?? string.Empty);
         setOutput(
             overlayKey,
-            response.Overlay == null ? "[]" : response.Overlay.ToString(Formatting.None));
+            response.Overlay == null
+                ? "[]"
+                : JsonConvert.SerializeObject(response.Overlay, Formatting.None));
 
         string prefix = string.IsNullOrWhiteSpace(argumentPrefix) ? "nyx" : argumentPrefix.Trim();
         int limit = maxExpressions < 0 ? 0 : maxExpressions;
@@ -169,9 +171,8 @@ public static class NyxAction
 
         if (response.Overlay != null)
         {
-            foreach (JToken token in response.Overlay)
+            foreach (Dictionary<string, object> command in response.Overlay)
             {
-                JObject command = token as JObject;
                 if (command == null) continue;
 
                 if (IsTypingActive(command)) typingActive = true;
@@ -240,53 +241,50 @@ public static class NyxAction
         }
     }
 
-    private static bool IsProviderSource(JObject meta)
+    private static bool IsProviderSource(Dictionary<string, object> meta)
     {
         if (meta == null) return false;
 
-        JToken source;
-        if (!meta.TryGetValue("source", out source)) return false;
-        return source.Type == JTokenType.String &&
-               string.Equals(source.Value<string>(), "provider", StringComparison.OrdinalIgnoreCase);
+        object source;
+        if (!meta.TryGetValue("source", out source) || source == null) return false;
+        return string.Equals(
+            Convert.ToString(source, CultureInfo.InvariantCulture),
+            "provider",
+            StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsTypingActive(JObject command)
+    private static bool IsTypingActive(Dictionary<string, object> command)
     {
         string type;
         if (!TryString(command, "type", out type) ||
             !string.Equals(type, "typing", StringComparison.OrdinalIgnoreCase)) return false;
 
-        JToken active;
-        return command.TryGetValue("active", out active) &&
-               active.Type == JTokenType.Boolean &&
-               active.Value<bool>();
+        object active;
+        if (!command.TryGetValue("active", out active) || active == null) return false;
+
+        if (active is bool) return (bool)active;
+        return string.Equals(
+            Convert.ToString(active, CultureInfo.InvariantCulture),
+            "true",
+            StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string GetString(JObject obj, string property)
+    private static string GetString(Dictionary<string, object> obj, string property)
     {
         string value;
         return TryString(obj, property, out value) ? value : string.Empty;
     }
 
-    private static bool TryString(JObject obj, string property, out string value)
+    private static bool TryString(Dictionary<string, object> obj, string property, out string value)
     {
         value = string.Empty;
         if (obj == null) return false;
 
-        JToken element;
-        if (!obj.TryGetValue(property, out element)) return false;
+        object element;
+        if (!obj.TryGetValue(property, out element) || element == null) return false;
 
-        if (element.Type == JTokenType.String)
-        {
-            value = element.Value<string>() ?? string.Empty;
-            return true;
-        }
-        if (element.Type == JTokenType.Integer || element.Type == JTokenType.Float)
-        {
-            value = element.ToString();
-            return true;
-        }
-        return false;
+        value = Convert.ToString(element, CultureInfo.InvariantCulture);
+        return !string.IsNullOrEmpty(value);
     }
 }
 
