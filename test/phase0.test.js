@@ -93,6 +93,24 @@ test('config loads defaults and applies env overrides with validation', () => {
   }
 });
 
+test('an existing .env file is loaded without throwing', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nyx-config-'));
+  try {
+    const envFile = path.join(tmpDir, '.env');
+    fs.writeFileSync(envFile, 'HOST=0.0.0.0\nPORT=9999\nTRIGGER_NAMES=Nyx, Astra\n');
+    const cfg = loadConfig({
+      cwd: tmpDir,
+      envFile,
+      env: { DB_PATH: path.join(tmpDir, 'test.db') }
+    });
+    assert.equal(cfg.server.host, '0.0.0.0');
+    assert.equal(cfg.server.port, 9999);
+    assert.deepEqual(cfg.reactive.triggerNames, ['Nyx', 'Astra']);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('empty GROQ_BASE_URL falls back to the default provider endpoint', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nyx-config-'));
   try {

@@ -25,7 +25,7 @@ function parseEnvFile(content) {
   return result;
 }
 
-function loadEnvFile(envFilePath, target) {
+function loadEnvFile(envFilePath, target = {}) {
   if (!envFilePath || !fs.existsSync(envFilePath)) return target;
   const parsed = parseEnvFile(fs.readFileSync(envFilePath, 'utf8'));
   for (const [key, value] of Object.entries(parsed)) {
