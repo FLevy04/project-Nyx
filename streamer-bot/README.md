@@ -12,7 +12,7 @@ This folder contains example Streamer.bot C# actions that call the Nyx backend. 
 | `GreetingAction.cs` | First-time chatter action. Calls `POST /api/greetings` for the new viewer. |
 | `AutoChatAction.cs` | Timed reminder action. Calls `POST /api/autochat` and sends the returned text. |
 
-Streamer.bot compiles each C# action independently, so every action file in this folder is self-contained and already includes the helper classes from `NyxClient.cs`. If you edit the helper, update `NyxClient.cs` and copy the same helper block into every action file. The helper uses a static `HttpClient` with a 15-second timeout by default.
+Streamer.bot compiles each C# action independently, so every action file in this folder is self-contained and already includes the helper classes from `NyxClient.cs`. If you edit the helper, update `NyxClient.cs` and copy the same helper block into every action file. The helper uses a static `HttpClient` with a 15-second timeout by default and performs synchronous HTTP calls because Streamer.bot requires `public bool Execute()`. Calls to `CPH` stay inside `CPHInline`; the helper receives global-reading and logging callbacks from it.
 
 There is no hard-coded welcome message. Every message sent to chat is the non-empty text returned by Nyx.
 

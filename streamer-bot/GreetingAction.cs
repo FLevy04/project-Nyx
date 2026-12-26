@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 
 public class CPHInline
 {
-    public async Task<bool> Execute()
+    public bool Execute()
     {
         string userName = FirstNonEmpty(
             GetArg("userName", "username"),
@@ -30,11 +30,35 @@ public class CPHInline
         if (message.Length > 0) json.Append(",\"message\":").Append(NyxClient.JsonString(message));
         json.Append("}");
 
-        NyxResult result = await NyxClient.PostJsonAsync("/api/greetings", json.ToString());
+        NyxResult result = Post("/api/greetings", json.ToString());
         if (!result.Ok) return false;
 
         CPH.SendMessage(result.Body);
         return true;
+    }
+
+    private string ReadGlobal(string name)
+    {
+        try
+        {
+            string value = CPH.GetGlobalVar<string>(name, true);
+            return string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim();
+        }
+        catch (Exception ex)
+        {
+            CPH.LogWarn("[Nyx] Could not read global variable '" + name + "': " + ex.Message);
+            return string.Empty;
+        }
+    }
+
+    private void LogError(string message)
+    {
+        CPH.LogError(message);
+    }
+
+    private NyxResult Post(string path, string json)
+    {
+        return NyxClient.PostJson(path, json, ReadGlobal, LogError);
     }
 
     private string GetArg(params string[] names)
@@ -149,7 +173,9 @@ public sealed class NyxResult
 
 public static class NyxClient
 {
-    // Keep this larger than Nyx's REQUEST_DEADLINE_MS (default 11000 ms).
+    // Streamer.bot actions run synchronously (Execute returns bool), so the
+    // shared client uses blocking waits over one static HttpClient instance.
+    // Keep this larger than Nyx REQUEST_DEADLINE_MS (default 11000 ms).
     private const int RequestTimeoutSeconds = 15;
     private static readonly HttpClient Http = CreateHttpClient();
 
@@ -158,20 +184,6 @@ public static class NyxClient
         var client = new HttpClient();
         client.Timeout = TimeSpan.FromSeconds(RequestTimeoutSeconds);
         return client;
-    }
-
-    public static string Global(string name)
-    {
-        try
-        {
-            string value = CPH.GetGlobalVar<string>(name, true);
-            return string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim();
-        }
-        catch (Exception ex)
-        {
-            CPH.LogWarn("[Nyx] Could not read global variable '" + name + "': " + ex.Message);
-            return string.Empty;
-        }
     }
 
     public static string JsonString(string value)
@@ -207,27 +219,34 @@ public static class NyxClient
         return builder.ToString();
     }
 
-    public static async Task<NyxResult> PostJsonAsync(string path, string jsonBody)
+    public static NyxResult PostJson(
+        string path,
+        string jsonBody,
+        Func<string, string> readGlobal,
+        Action<string> logError)
     {
-        string baseUrl = Global("nyx_api_base_url").TrimEnd('/');
-        string token = Global("nyx_api_token");
+        if (readGlobal == null) throw new ArgumentNullException("readGlobal");
+        if (logError == null) logError = delegate(string message) { };
+
+        string baseUrl = (readGlobal("nyx_api_base_url") ?? string.Empty).Trim().TrimEnd('/');
+        string token = (readGlobal("nyx_api_token") ?? string.Empty).Trim();
 
         if (!IsValidBaseUrl(baseUrl))
         {
             string message = "[Nyx] Global variable 'nyx_api_base_url' must be an absolute http or https URL.";
-            CPH.LogError(message);
+            logError(message);
             return NyxResult.Failure(0, null, message);
         }
         if (string.IsNullOrEmpty(token))
         {
             string message = "[Nyx] Global variable 'nyx_api_token' is empty.";
-            CPH.LogError(message);
+            logError(message);
             return NyxResult.Failure(0, null, message);
         }
         if (string.IsNullOrEmpty(path) || !path.StartsWith("/"))
         {
             string message = "[Nyx] Request path must start with '/'.";
-            CPH.LogError(message);
+            logError(message);
             return NyxResult.Failure(0, null, message);
         }
 
@@ -238,15 +257,15 @@ public static class NyxClient
                 request.Headers.TryAddWithoutValidation("x-api-key", token);
                 request.Content = new StringContent(jsonBody ?? "{}", Encoding.UTF8, "application/json");
 
-                using (HttpResponseMessage response = await Http.SendAsync(request))
+                using (HttpResponseMessage response = Http.SendAsync(request).GetAwaiter().GetResult())
                 {
-                    string body = await response.Content.ReadAsStringAsync();
+                    string body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                     int status = (int)response.StatusCode;
 
                     if (!response.IsSuccessStatusCode)
                     {
                         string error = "[Nyx] POST " + path + " failed with HTTP " + status + ": " + Truncate(body, 1000);
-                        CPH.LogError(error);
+                        logError(error);
                         return NyxResult.Failure(status, body, error);
                     }
 
@@ -254,7 +273,7 @@ public static class NyxClient
                     if (reply.Length == 0)
                     {
                         string error = "[Nyx] POST " + path + " returned an empty response body.";
-                        CPH.LogError(error);
+                        logError(error);
                         return NyxResult.Failure(status, body, error);
                     }
 
@@ -265,13 +284,13 @@ public static class NyxClient
         catch (TaskCanceledException ex)
         {
             string error = "[Nyx] POST " + path + " timed out after " + RequestTimeoutSeconds + "s: " + ex.Message;
-            CPH.LogError(error);
+            logError(error);
             return NyxResult.Failure(0, null, error);
         }
         catch (Exception ex)
         {
             string error = "[Nyx] POST " + path + " failed: " + ex.GetType().Name + ": " + ex.Message;
-            CPH.LogError(error);
+            logError(error);
             return NyxResult.Failure(0, null, error);
         }
     }
@@ -292,4 +311,3 @@ public static class NyxClient
         return value.Substring(0, maxLength) + "...";
     }
 }
-

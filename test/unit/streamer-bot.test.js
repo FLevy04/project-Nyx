@@ -34,7 +34,10 @@ test('Streamer.bot example files exist and each action embeds the shared client'
     const action = readStreamerBotFile(file);
     assert.ok(action.includes(helperBlock), `${file} must embed the shared NyxClient helper`);
     assert.ok(action.includes('public class CPHInline'));
+    assert.ok(action.includes('public bool Execute()'), `${file} must override Execute with bool`);
+    assert.ok(!action.includes('async Task<bool> Execute()'), `${file} must not use async Execute`);
     assert.ok(!/https?:\/\//i.test(action), `${file} must not hard-code URLs`);
+    assert.ok(!action.includes('SetGlobalVar<'), `${file} must use non-generic SetGlobalVar`);
     assert.ok(!action.includes('test-client-api-key'));
     assert.ok(!action.includes('test-admin-token'));
   }
@@ -44,8 +47,31 @@ test('Streamer.bot example files exist and each action embeds the shared client'
   assert.ok(helperBlock.includes('request.Headers.TryAddWithoutValidation("x-api-key", token)'));
   assert.ok(helperBlock.includes('!response.IsSuccessStatusCode'));
   assert.ok(helperBlock.includes('reply.Length == 0'));
-  assert.ok(helperBlock.includes('CPH.LogError'));
+  assert.ok(helperBlock.includes('Action<string> logError'));
+  assert.ok(helperBlock.includes('logError(error)'));
+  assert.ok(!helperBlock.includes('CPH.'), 'helper outside CPHInline must not reference CPH directly');
+  assert.ok(!helperBlock.includes('async Task<'), 'helper must use synchronous HTTP for bool Execute');
   assert.ok(!/https?:\/\//i.test(client));
+});
+
+test('Streamer.bot actions keep CPH access inside CPHInline and compile with bool Execute', () => {
+  for (const file of ['ChatAction.cs', 'StreamStartAction.cs', 'GreetingAction.cs', 'AutoChatAction.cs']) {
+    const action = readStreamerBotFile(file);
+    const inlineEnd = action.indexOf('public sealed class NyxResult');
+    assert.ok(inlineEnd > 0, `${file} must place CPHInline before the helper block`);
+    const inlineClass = action.slice(0, inlineEnd);
+    const helperClass = action.slice(inlineEnd);
+    assert.ok(inlineClass.includes('public bool Execute()'));
+    assert.ok(inlineClass.includes('CPH.GetGlobalVar<string>'));
+    assert.ok(inlineClass.includes('CPH.LogError'));
+    assert.ok(inlineClass.includes('NyxClient.PostJson(path, json, ReadGlobal, LogError)'));
+    assert.ok(!helperClass.includes('CPH.'));
+  }
+
+  const stream = readStreamerBotFile('StreamStartAction.cs');
+  assert.ok(stream.includes('CPH.SetGlobalVar("nyx_broadcast_id", broadcastId, true)'));
+  assert.ok(stream.includes('CPH.SetGlobalVar("nyx_stream_title", streamTitle, true)'));
+  assert.ok(stream.includes('CPH.SetGlobalVar("nyx_current_game", game, true)'));
 });
 
 test('Streamer.bot actions use runtime globals and call the expected Nyx endpoints', () => {
@@ -64,7 +90,7 @@ test('Streamer.bot actions use runtime globals and call the expected Nyx endpoin
   assert.ok(stream.includes('nyx_broadcast_id'));
   assert.ok(stream.includes('nyx_current_game'));
   assert.ok(stream.includes('nyx_stream_title'));
-  assert.ok(stream.includes('SetGlobalVar<string>'));
+  assert.ok(stream.includes('CPH.SetGlobalVar('));
   assert.ok(!/welcome/i.test(stream));
 
   const greeting = readStreamerBotFile('GreetingAction.cs');
