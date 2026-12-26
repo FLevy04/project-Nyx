@@ -8,10 +8,21 @@ public class CPHInline
     public bool Execute()
     {
         string botName = ReadGlobal("nyx_bot_name");
-        string userName = FirstNonEmpty(
-            GetArg("userName", "username"),
-            NestedString(GetRawArg("user"), "name", "displayName", "login", "username")
-        );
+        string userName;
+        if (string.Equals(GetArg("platform", "userType"), "youtube", StringComparison.OrdinalIgnoreCase))
+        {
+            userName = FirstNonEmpty(
+                GetArg("user", "displayName", "userName", "username"),
+                NestedString(GetRawArg("user"), "name", "displayName", "login", "username")
+            );
+        }
+        else
+        {
+            userName = FirstNonEmpty(
+                GetArg("userName", "username", "user", "displayName"),
+                NestedString(GetRawArg("user"), "name", "displayName", "login", "username")
+            );
+        }
         if (botName.Length > 0 && string.Equals(userName, botName, StringComparison.OrdinalIgnoreCase))
         {
             CPH.LogInfo("[Nyx] Ignoring chat message from the configured bot account.");
@@ -49,7 +60,7 @@ public class CPHInline
         NyxResult result = Post("/api/chat", json.ToString());
         if (!result.Ok) return false;
 
-        CPH.SendMessage(result.Body);
+        CPH.SendYouTubeMessage(result.Body);
         return true;
     }
 

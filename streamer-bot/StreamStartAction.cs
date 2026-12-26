@@ -9,16 +9,16 @@ public class CPHInline
     {
         object broadcast = GetRawArg("broadcast");
         string broadcastId = FirstNonEmpty(
-            GetArg("broadcastId", "broadcast_id", "broadcastID", "streamId", "streamID", "stream_id"),
+            GetArg("broadcastId", "broadcast_id", "broadcastID", "broadcast.id", "streamId", "streamID", "stream_id"),
             NestedString(broadcast, "id", "broadcastId", "broadcast_id")
         );
         string streamTitle = FirstNonEmpty(
-            GetArg("streamTitle", "stream_title", "title", "broadcastTitle"),
+            GetArg("broadcast.title", "streamTitle", "stream_title", "title", "broadcastTitle"),
             NestedString(broadcast, "title", "streamTitle", "name")
         );
         string game = FirstNonEmpty(
-            GetArg("currentGame", "streamGame", "game", "gameName", "category"),
-            NestedString(broadcast, "game", "gameName", "game_name", "category")
+            GetArg("currentGame", "streamGame", "game", "gameName", "category", "categoryName", "broadcast.categoryName"),
+            NestedString(broadcast, "game", "gameName", "game_name", "category", "categoryName")
         );
 
         if (broadcastId.Length > 0)
@@ -56,7 +56,7 @@ public class CPHInline
         NyxResult result = Post("/api/stream", json.ToString());
         if (!result.Ok) return false;
 
-        CPH.SendMessage(result.Body);
+        CPH.SendYouTubeMessage(result.Body);
         return true;
     }
 

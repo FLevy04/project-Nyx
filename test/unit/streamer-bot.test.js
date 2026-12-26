@@ -64,6 +64,8 @@ test('Streamer.bot actions keep CPH access inside CPHInline and compile with boo
     assert.ok(inlineClass.includes('public bool Execute()'));
     assert.ok(inlineClass.includes('CPH.GetGlobalVar<string>'));
     assert.ok(inlineClass.includes('CPH.LogError'));
+    assert.ok(inlineClass.includes('CPH.SendYouTubeMessage(result.Body)'));
+    assert.ok(!inlineClass.includes('CPH.SendMessage('), `${file} must not use Twitch-only SendMessage`);
     assert.ok(inlineClass.includes('NyxClient.PostJson(path, json, ReadGlobal, LogError)'));
     assert.ok(!helperClass.includes('CPH.'));
   }
@@ -72,6 +74,14 @@ test('Streamer.bot actions keep CPH access inside CPHInline and compile with boo
   assert.ok(stream.includes('CPH.SetGlobalVar("nyx_broadcast_id", broadcastId, true)'));
   assert.ok(stream.includes('CPH.SetGlobalVar("nyx_stream_title", streamTitle, true)'));
   assert.ok(stream.includes('CPH.SetGlobalVar("nyx_current_game", game, true)'));
+  assert.ok(stream.includes('"broadcast.title"'));
+  assert.ok(stream.includes('"broadcast.id"'));
+
+  const chat = readStreamerBotFile('ChatAction.cs');
+  assert.ok(chat.includes('GetArg("user"'));
+  assert.ok(chat.includes('"userType"'));
+  assert.ok(chat.includes('"userName"'));
+  assert.ok(chat.includes('"userId"'));
 });
 
 test('Streamer.bot actions use runtime globals and call the expected Nyx endpoints', () => {
@@ -109,4 +119,8 @@ test('Streamer.bot actions use runtime globals and call the expected Nyx endpoin
   assert.match(readme, /timeout/i);
   assert.match(readme, /manual verification/i);
   assert.match(readme, /first-time|First Words/i);
+  assert.match(readme, /YouTube → Chat → Message/i);
+  assert.match(readme, /YouTube → Broadcast → Started/i);
+  assert.match(readme, /YouTube → Chat → First Words/i);
+  assert.match(readme, /SendYouTubeMessage/);
 });

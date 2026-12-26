@@ -7,10 +7,21 @@ public class CPHInline
 {
     public bool Execute()
     {
-        string userName = FirstNonEmpty(
-            GetArg("userName", "username"),
-            NestedString(GetRawArg("user"), "name", "displayName", "login", "username")
-        );
+        string userName;
+        if (string.Equals(GetArg("platform", "userType"), "youtube", StringComparison.OrdinalIgnoreCase))
+        {
+            userName = FirstNonEmpty(
+                GetArg("user", "displayName", "userName", "username"),
+                NestedString(GetRawArg("user"), "name", "displayName", "login", "username")
+            );
+        }
+        else
+        {
+            userName = FirstNonEmpty(
+                GetArg("userName", "username", "user", "displayName"),
+                NestedString(GetRawArg("user"), "name", "displayName", "login", "username")
+            );
+        }
         if (userName.Length == 0)
         {
             CPH.LogWarn("[Nyx] Greeting event has no username; skipping request.");
@@ -33,7 +44,7 @@ public class CPHInline
         NyxResult result = Post("/api/greetings", json.ToString());
         if (!result.Ok) return false;
 
-        CPH.SendMessage(result.Body);
+        CPH.SendYouTubeMessage(result.Body);
         return true;
     }
 

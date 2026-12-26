@@ -23,7 +23,7 @@ public class CPHInline
         NyxResult result = Post("/api/autochat", json.ToString());
         if (!result.Ok) return false;
 
-        CPH.SendMessage(result.Body);
+        CPH.SendYouTubeMessage(result.Body);
         return true;
     }
 

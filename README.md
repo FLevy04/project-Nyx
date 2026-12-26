@@ -303,9 +303,11 @@ Semua endpoint berikut membutuhkan header `X-Admin-Token` dan mengembalikan JSON
 
 Validasi simpan mencakup teks wajib tidak kosong, template fallback valid terhadap `max_chars` dan required mention aktif, required mention muat dalam `max_chars` dan muncul di template fallback aktif, perubahan `max_chars` atau global link tidak merusak konfigurasi/template/topik autochat aktif yang ada, URL global link wajib `http`/`https`, dan fallback topik autochat wajib valid terhadap fakta, `must_include`, serta registry link.
 
-## Pemasangan Streamer.bot
+## Pemasangan Streamer.bot (YouTube)
 
-Contoh aksi C# Streamer.bot yang siap ditempel ada di folder `streamer-bot/`. Dokumentasi teknis berbahasa Inggris untuk contoh C# ada di [streamer-bot/README.md](streamer-bot/README.md). Bagian ini merangkum pemasangan dari sisi pengguna Nyx.
+Contoh aksi C# Streamer.bot yang siap ditempel ada di folder `streamer-bot/`. Contoh ini ditujukan untuk **live chat YouTube** dan memakai method C# `SendYouTubeMessage`, bukan `SendMessage` milik Twitch. Dokumentasi teknis berbahasa Inggris untuk contoh C# ada di [streamer-bot/README.md](streamer-bot/README.md). Bagian ini merangkum pemasangan dari sisi pengguna Nyx.
+
+> Di Streamer.bot, hubungkan akun **YouTube Broadcaster** (wajib agar chat dan event YouTube terbaca) di **Platforms → YouTube → Accounts**. Akun **Bot Account** opsional; bila bot tidak terhubung, `SendYouTubeMessage` memakai fallback ke akun broadcaster.
 
 ### 1. Tentukan URL LAN backend
 
@@ -335,20 +337,23 @@ Buat variabel berikut sebagai global variable persisten di Streamer.bot. Nilai t
 
 | Action | File contoh | Event / trigger Streamer.bot |
 |---|---|---|
-| Balasan chat | `streamer-bot/ChatAction.cs` | Trigger pesan chat (Twitch **Chat Message** atau padanannya). Moderasi dan deteksi trigger tetap berjalan di Streamer.bot. |
-| Pembuka stream | `streamer-bot/StreamStartAction.cs` | Trigger stream mulai (Twitch **Stream Online** atau padanannya). Tidak ada welcome message hardcoded. |
-| Sapaan viewer baru | `streamer-bot/GreetingAction.cs` | Trigger viewer pertama kali chat (Twitch **First Words** / first-time chatter). |
+| Balasan chat | `streamer-bot/ChatAction.cs` | **YouTube → Chat → Message**. Moderasi dan deteksi trigger tetap berjalan di Streamer.bot. |
+| Pembuka stream | `streamer-bot/StreamStartAction.cs` | **YouTube → Broadcast → Started**. Tidak ada welcome message hardcoded. |
+| Sapaan viewer baru | `streamer-bot/GreetingAction.cs` | **YouTube → Chat → First Words**. |
 | Pengingat otomatis | `streamer-bot/AutoChatAction.cs` | Timer Streamer.bot setiap 10 menit. |
 
 Helper bersama ada di `streamer-bot/NyxClient.cs`. Karena Streamer.bot mengompilasi setiap action C# secara terpisah, setiap file action sudah menyertakan helper tersebut sehingga bisa langsung ditempel utuh ke editor C# action. Jika mengubah helper atau timeout, perbarui `NyxClient.cs` lalu salin blok helper yang sama ke semua action.
 
+Aksi chat dan sapaan membaca variabel event YouTube `user` (nama tampilan), `userName` (nama login), dan `userId`; `nyx_bot_name` dicocokkan dengan nama tampilan. Aksi stream start membaca ID dan judul dari variabel YouTube (`broadcastId`/`broadcast.id` dan `broadcast.title`) atau objek `broadcast`, menyimpannya ke global variable, lalu memanggil `/api/stream`. Event Broadcast Started YouTube tidak selalu menyertakan kategori/game; isi `nyx_current_game` manual bila ingin game ikut dikirim, atau biarkan aksi memakai nilai global yang sudah ada.
+
 ### 4. Urutan pemasangan
 
 1. Jalankan Nyx, lalu buka panel admin `/admin` dan isi data minimum: character/core prompt, endpoint config untuk endpoint yang dipakai, aturan endpoint, template fallback yang valid, required mention untuk `stream` bila diperlukan, dan minimal satu topik autochat aktif untuk `/api/autochat`.
-2. Buat tujuh global variable Streamer.bot di atas dan isi `nyx_api_base_url`, `nyx_api_token`, `nyx_trigger_names`, serta `nyx_bot_name`.
-3. Buat empat action di Streamer.bot, tempel seluruh isi file C# yang sesuai, lalu compile.
-4. Pasang trigger/event untuk chat, stream start, dan sapaan viewer baru, serta timer 10 menit untuk auto-chat.
-5. Lakukan verifikasi manual (lihat bagian berikut dan detail di [streamer-bot/README.md](streamer-bot/README.md)).
+2. Hubungkan akun YouTube di Streamer.bot (**Platforms → YouTube → Accounts**), aktifkan monitoring broadcast saat live, lalu pastikan channel YouTube milikmu terdeteksi.
+3. Buat tujuh global variable Streamer.bot di atas dan isi `nyx_api_base_url`, `nyx_api_token`, `nyx_trigger_names`, serta `nyx_bot_name`.
+4. Buat empat action di Streamer.bot, tempel seluruh isi file C# yang sesuai, lalu compile.
+5. Pasang trigger/event untuk chat, stream start, dan sapaan viewer baru, serta timer 10 menit untuk auto-chat.
+6. Lakukan verifikasi manual (lihat bagian berikut dan detail di [streamer-bot/README.md](streamer-bot/README.md)).
 
 ### 5. Troubleshooting singkat
 
@@ -360,14 +365,16 @@ Helper bersama ada di `streamer-bot/NyxClient.cs`. Karena Streamer.bot mengompil
 | Error `provider_timeout` / `provider_unavailable` | Provider LLM lambat, tidak dapat dijangkau, atau kredensial/`LLM_BASE_URL`/model di `.env` salah. Cek `/api/health`, log Nyx, dan panel admin. Pastikan timeout C# (default 15 detik) lebih besar dari `REQUEST_DEADLINE_MS` backend. Jika template fallback valid tersedia, Nyx tetap mengirim fallback dengan `X-Nyx-Reply-Kind: fallback`. |
 | Panic/error koneksi dari Streamer.bot (`HttpRequestException`, connection refused/timeout) | `nyx_api_base_url` salah, Nyx masih listen di `127.0.0.1` sehingga tidak bisa diakses mesin lain, port diblokir firewall, atau server mati. Set `HOST=0.0.0.0`, izinkan port di firewall LAN, lalu uji `/api/health` dari mesin Streamer.bot. |
 | Streamer.bot menampilkan HTTP 404 di area admin | `ADMIN_TOKEN` kosong membuat `/admin` dan `/api/admin/*` nonaktif. Isi `ADMIN_TOKEN` di `.env` lalu jalankan ulang Nyx. |
+| Balasan Nyx tidak muncul di live chat YouTube | Pastikan akun YouTube Broadcaster (atau Bot Account) terhubung dan broadcast sedang dimonitor di Streamer.bot. Contoh C# sudah memakai `SendYouTubeMessage`; jika kamu pernah menempel versi lama yang memakai `SendMessage`, salin ulang keempat file action terbaru. Periksa juga log Streamer.bot untuk error `401`/koneksi. |
 
-### 6. Verifikasi manual di Streamer.bot
+### 6. Verifikasi manual di Streamer.bot (YouTube)
 
 - Buka `/api/health` dari mesin Streamer.bot dan pastikan server terjangkau.
-- Kirim pesan chat berisi nama trigger sebagai kata utuh; balasan harus muncul. Kirim pesan tanpa trigger atau trigger di dalam kata lain; tidak boleh ada panggilan Nyx. Pesan dari `nyx_bot_name` harus diabaikan.
-- Jalankan event stream start; periksa `nyx_stream_title`, `nyx_current_game`, dan `nyx_broadcast_id` terisi, pembuka stream terkirim, dan required mention stream muncul.
-- Jalankan event viewer pertama kali chat; sapaan harus terkirim dan tidak pernah kosong.
-- Jalankan action auto-chat manual atau tunggu timer 10 menit; pengingat harus terkirim. Jika tidak ada topik, log menunjukkan error `no_autochat_topics` dan tidak ada pesan kosong yang dikirim.
+- Pastikan akun YouTube di Streamer.bot berstatus terhubung dan broadcast live terdeteksi sebelum menguji chat.
+- Kirim pesan chat YouTube berisi nama trigger sebagai kata utuh; balasan harus muncul di live chat. Kirim pesan tanpa trigger atau trigger di dalam kata lain; tidak boleh ada panggilan Nyx. Pesan dari `nyx_bot_name` harus diabaikan.
+- Jalankan event **YouTube → Broadcast → Started**; periksa `nyx_stream_title` dan `nyx_broadcast_id` terisi (dan `nyx_current_game` bila diisi manual), pembuka stream muncul di live chat, dan required mention stream ada.
+- Jalankan event **YouTube → Chat → First Words** dengan viewer baru; sapaan harus muncul di live chat dan tidak pernah kosong.
+- Jalankan action auto-chat manual atau tunggu timer 10 menit; pengingat harus muncul di live chat. Jika tidak ada topik, log menunjukkan error `no_autochat_topics` dan tidak ada pesan kosong yang dikirim.
 - Hentikan Nyx atau isi token salah; log Streamer.bot harus menampilkan error koneksi/HTTP 401 tanpa mencetak nilai token, dan tidak ada pesan yang dikirim ke chat.
 
 ## Konfigurasi `.env`
