@@ -148,38 +148,42 @@ test('API routes require a valid x-api-key before route handling', async () => {
     });
     assert.equal(wrong.status, 401);
 
-    const valid = await fetch(`${harness.url}/api/chat`, {
+    // The chat route now exists, so an authenticated request without a JSON
+    // body is a validation error rather than not_found.
+    const validMissingBody = await fetch(`${harness.url}/api/chat`, {
       method: 'POST',
       headers: { 'x-api-key': harness.config.apiKey },
     });
-    assert.equal(valid.status, 404);
-    const validBody = await valid.json();
-    assert.equal(validBody.error.code, 'not_found');
+    assert.equal(validMissingBody.status, 400);
+    const validMissingBodyJson = await validMissingBody.json();
+    assert.equal(validMissingBodyJson.error.code, 'validation_error');
+
+    const unknown = await fetch(`${harness.url}/api/not-a-route`, {
+      method: 'POST',
+      headers: { 'x-api-key': harness.config.apiKey },
+    });
+    assert.equal(unknown.status, 404);
+    const unknownBody = await unknown.json();
+    assert.equal(unknownBody.error.code, 'not_found');
   } finally {
     await harness.close();
   }
 });
 
-test('admin area stays disabled without ADMIN_TOKEN and has no Phase 0 routes', async () => {
+test('admin area is completely disabled without ADMIN_TOKEN', async () => {
   const harness = await startTestServer({ envOverrides: { ADMIN_TOKEN: '' } });
   try {
-    for (const path of ['/admin', '/api/admin/character']) {
+    for (const path of ['/admin', '/admin/', '/admin/admin.js', '/api/admin/health', '/api/admin/character']) {
       const response = await fetch(`${harness.url}${path}`, {
-        headers: { 'x-api-key': harness.config.apiKey },
+        headers: {
+          'x-api-key': harness.config.apiKey,
+          'X-Admin-Token': 'anything',
+        },
       });
       assert.equal(response.status, 404);
       const body = await response.json();
+      assert.equal(body.ok, false);
       assert.equal(body.error.code, 'not_found');
-    }
-
-    const withAdminToken = await startTestServer();
-    try {
-      const response = await fetch(`${withAdminToken.url}/admin`, {
-        headers: { 'X-Admin-Token': withAdminToken.config.adminToken },
-      });
-      assert.equal(response.status, 404);
-    } finally {
-      await withAdminToken.close();
     }
   } finally {
     await harness.close();

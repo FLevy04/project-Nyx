@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  extractCommands,
   renderFallbackTemplate,
   repairRequiredMentions,
   validateAutochatTopic,
@@ -8,6 +9,45 @@ import {
   validateGeneratedText,
   validateRequiredMentionConfig,
 } from '../../src/brain/validators.js';
+
+test('extractCommands only matches standalone !commands', () => {
+  assert.deepEqual(
+    extractCommands('seru!banget halo! dunia !hello, !buy-item and !!nested'),
+    ['!hello', '!buy-item', '!nested'],
+  );
+});
+
+test('required mentions and fallback usernames are normalized safely', () => {
+  assert.equal(validateRequiredMentionConfig({
+    needle: '  https://example.test/\u200Blinks  ',
+    maxChars: 30,
+  }).ok, true);
+
+  const mentionWithSpacing = validateGeneratedText({
+    endpoint: 'stream',
+    text: 'Welcome! https://example.test/links',
+    maxChars: 100,
+    requiredMentions: ['  https://example.test/\u200Blinks  '],
+  });
+  assert.equal(mentionWithSpacing.ok, true);
+
+  const fallbackWithSpacing = validateFallbackTemplate({
+    endpoint: 'stream',
+    content: 'Welcome! https://example.test/links',
+    maxChars: 100,
+    requiredMentions: ['https://example.test/\u200Blinks'],
+  });
+  assert.equal(fallbackWithSpacing.ok, true);
+
+  const repaired = repairRequiredMentions('Welcome!', ['  https://example.test/\u200Blinks '], 100);
+  assert.equal(repaired.ok, true);
+  assert.ok(repaired.text.includes('https://example.test/links'));
+
+  assert.equal(
+    renderFallbackTemplate('Welcome, {username}!', { username: '$& $1' }),
+    'Welcome, $& $1!',
+  );
+});
 
 test('fallback validation rejects whitespace-only and invisible-only templates', () => {
   assert.equal(validateFallbackTemplate({

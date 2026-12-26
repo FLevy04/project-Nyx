@@ -6,6 +6,7 @@ import {
   hasVisibleCharacters,
   nowIso,
   parseBoolean,
+  RepositoryValidationError,
   requireInteger,
   requireNumber,
   requireVisibleString,
@@ -23,7 +24,7 @@ function assertTopicValid(db, topic) {
     maxChars: config?.maxChars,
   });
   if (!validation.ok) {
-    throw new Error(`Invalid autochat topic: ${validation.message ?? 'validation failed.'}`);
+    throw new RepositoryValidationError(`Invalid autochat topic: ${validation.message ?? 'validation failed.'}`);
   }
 }
 
@@ -51,11 +52,11 @@ function parseMustInclude(value) {
  */
 function normalizeMustInclude(input, field) {
   if (input === undefined) return [];
-  if (!Array.isArray(input)) throw new Error(`${field} must be an array of non-empty strings.`);
+  if (!Array.isArray(input)) throw new RepositoryValidationError(`${field} must be an array of non-empty strings.`);
   const result = [];
   for (const item of input) {
     if (typeof item !== 'string' || !item.trim()) {
-      throw new Error(`${field} must contain only non-empty strings.`);
+      throw new RepositoryValidationError(`${field} must contain only non-empty strings.`);
     }
     result.push(item.trim());
   }

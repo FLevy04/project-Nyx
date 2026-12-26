@@ -1,4 +1,11 @@
-import { booleanToInt, hasVisibleCharacters, nowIso, parseBoolean, requireString } from './helpers.js';
+import {
+  booleanToInt,
+  hasVisibleCharacters,
+  nowIso,
+  parseBoolean,
+  RepositoryValidationError,
+  requireString,
+} from './helpers.js';
 
 /**
  * @param {string} value
@@ -10,10 +17,10 @@ function validateUrl(value) {
   try {
     parsed = new URL(url);
   } catch {
-    throw new Error('globalLink.url must be a valid http(s) URL.');
+    throw new RepositoryValidationError('globalLink.url must be a valid http(s) URL.');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('globalLink.url must use http or https.');
+    throw new RepositoryValidationError('globalLink.url must use http or https.');
   }
   return url;
 }

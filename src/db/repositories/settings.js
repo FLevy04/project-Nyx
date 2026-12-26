@@ -1,4 +1,4 @@
-import { nowIso } from './helpers.js';
+import { nowIso, RepositoryValidationError } from './helpers.js';
 
 /**
  * @param {import('node:sqlite').DatabaseSync} db
@@ -43,11 +43,11 @@ export function listSettings(db) {
  */
 export function setSetting(db, key, value, updatedAt = nowIso()) {
   if (typeof key !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(key)) {
-    throw new Error('Setting key must contain only letters, numbers, dots, underscores, or dashes.');
+    throw new RepositoryValidationError('Setting key must contain only letters, numbers, dots, underscores, or dashes.');
   }
   const serialized = JSON.stringify(value);
   if (serialized === undefined) {
-    throw new Error('Setting value must be JSON-serializable.');
+    throw new RepositoryValidationError('Setting value must be JSON-serializable.');
   }
   db.prepare(`
     INSERT INTO settings (key, value, updated_at)

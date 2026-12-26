@@ -4,6 +4,7 @@ import {
   hasVisibleCharacters,
   nowIso,
   parseBoolean,
+  RepositoryValidationError,
   requireInteger,
   requireString,
   requireVisibleString,
@@ -25,7 +26,7 @@ function assertTemplateValid(db, endpoint, purpose, content) {
   ).get(endpoint);
   const maxChars = configRow ? Number(configRow.max_chars) : NaN;
   if (!Number.isSafeInteger(maxChars) || maxChars < 1) {
-    throw new Error(`Endpoint "${endpoint}" must have a valid max_chars configuration before saving a fallback template.`);
+    throw new RepositoryValidationError(`Endpoint "${endpoint}" must have a valid max_chars configuration before saving a fallback template.`);
   }
   const mentionRows = db.prepare(
     'SELECT needle FROM required_mentions WHERE endpoint = ? AND enabled = 1 ORDER BY id ASC',
@@ -39,7 +40,7 @@ function assertTemplateValid(db, endpoint, purpose, content) {
     sampleUsername: 'Viewer',
   });
   if (!validation.ok) {
-    throw new Error(`Invalid fallback template: ${validation.message ?? 'validation failed.'}`);
+    throw new RepositoryValidationError(`Invalid fallback template: ${validation.message ?? 'validation failed.'}`);
   }
 }
 

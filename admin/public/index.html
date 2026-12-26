@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nyx Admin</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Nyx Admin</h1>
+        <p>Panel konten dan konfigurasi lokal</p>
+      </div>
+      <form id="token-form" class="token-form" autocomplete="off">
+        <label for="admin-token">Admin token</label>
+        <div class="token-controls">
+          <input id="admin-token" type="password" autocomplete="off" placeholder="Masukkan X-Admin-Token">
+          <button type="submit">Hubungkan</button>
+          <button type="button" id="logout-button" class="secondary" hidden>Keluar</button>
+        </div>
+      </form>
+    </header>
+    <div id="auth-message" class="message hidden" role="status"></div>
+    <div id="main-app" hidden>
+      <nav id="nav" class="nav" aria-label="Navigasi admin"></nav>
+      <main id="content" class="content"></main>
+    </div>
+    <noscript>
+      <div class="message error">JavaScript diperlukan untuk menjalankan panel admin.</div>
+    </noscript>
+  </div>
+  <script src="/admin/admin.js" defer></script>
+</body>
+</html>

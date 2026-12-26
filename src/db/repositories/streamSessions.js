@@ -1,4 +1,10 @@
-import { hasVisibleCharacters, nowIso, parseBoolean, requireVisibleString } from './helpers.js';
+import {
+  hasVisibleCharacters,
+  nowIso,
+  parseBoolean,
+  RepositoryValidationError,
+  requireVisibleString,
+} from './helpers.js';
 
 /**
  * @param {any} row
@@ -91,11 +97,11 @@ export function updateActiveStreamSession(db, patch) {
   let title = active.title;
   let game = active.game;
   if (patch.title !== undefined) {
-    if (typeof patch.title !== 'string') throw new Error('streamSession.title must be a string.');
+    if (typeof patch.title !== 'string') throw new RepositoryValidationError('streamSession.title must be a string.');
     if (patch.title.trim()) title = patch.title.trim();
   }
   if (patch.game !== undefined) {
-    if (typeof patch.game !== 'string') throw new Error('streamSession.game must be a string.');
+    if (typeof patch.game !== 'string') throw new RepositoryValidationError('streamSession.game must be a string.');
     if (patch.game.trim()) game = patch.game.trim();
   }
 

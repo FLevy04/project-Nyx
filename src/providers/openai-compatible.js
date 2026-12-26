@@ -133,6 +133,13 @@ export async function requestProfile(options) {
 
       status = response.status;
       if (!response.ok) {
+        try {
+          if (response.body && typeof response.body.cancel === 'function') {
+            await response.body.cancel();
+          }
+        } catch {
+          // Ignore cancellation failures; the HTTP error remains authoritative.
+        }
         throw mapHttpError(status, profile.name);
       }
 

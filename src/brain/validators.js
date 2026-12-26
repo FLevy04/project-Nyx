@@ -1,6 +1,6 @@
 import { cleanText, countGraphemes, hasVisibleText, shapeText } from '../providers/shaping.js';
 
-const COMMAND_REGEX = /![\p{L}\p{N}_-]+/gu;
+const COMMAND_REGEX = /(?<![\p{L}\p{N}_-])![\p{L}\p{N}_-]+/gu;
 const URL_REGEX = /https?:\/\/[^\s<>"']+/giu;
 
 /**
@@ -37,11 +37,11 @@ function normalizeMentionNeedles(mentions) {
   if (!Array.isArray(mentions)) return [];
   const result = [];
   for (const item of mentions) {
-    if (typeof item === 'string') {
-      if (item.trim()) result.push(item);
-    } else if (item && typeof item === 'object' && typeof item.needle === 'string' && item.needle.trim()) {
-      result.push(item.needle);
-    }
+    const raw = typeof item === 'string'
+      ? item
+      : (item && typeof item === 'object' && typeof item.needle === 'string' ? item.needle : '');
+    const cleaned = cleanText(raw);
+    if (cleaned) result.push(cleaned);
   }
   return result;
 }
@@ -115,7 +115,7 @@ export function validateGeneratedText(input) {
     }
 
     const mustInclude = Array.isArray(topic.mustInclude)
-      ? topic.mustInclude.filter((item) => typeof item === 'string' && item.trim())
+      ? topic.mustInclude.map((item) => (typeof item === 'string' ? cleanText(item) : '')).filter(Boolean)
       : [];
     const missingMustInclude = mustInclude.filter((item) => !cleaned.includes(item));
     if (missingMustInclude.length > 0) {
@@ -222,6 +222,8 @@ export function validateFallbackTemplate(input) {
   return { ok: true };
 }
 
+
+
 /**
  * @param {string} template
  * @param {{ username?: string }} [values]
@@ -230,7 +232,9 @@ export function validateFallbackTemplate(input) {
 export function renderFallbackTemplate(template, values = {}) {
   if (typeof template !== 'string') return '';
   const username = typeof values.username === 'string' ? values.username : '';
-  return template.replaceAll('{username}', username);
+  // Use a replacer function so placeholder-like sequences in the username
+  // (for example "$&") are inserted literally instead of being interpreted.
+  return template.replaceAll('{username}', () => username);
 }
 
 /**
@@ -239,13 +243,14 @@ export function renderFallbackTemplate(template, values = {}) {
  * @param {{ needle: string, maxChars: number }} input
  */
 export function validateRequiredMentionConfig(input) {
-  if (typeof input.needle !== 'string' || !input.needle.trim()) {
+  const needle = cleanText(input.needle);
+  if (!needle) {
     return { ok: false, code: 'validation_error', message: 'Required mention needle must not be empty.' };
   }
   if (!Number.isFinite(input.maxChars) || input.maxChars < 1) {
     return { ok: false, code: 'validation_error', message: 'maxChars must be a positive number.' };
   }
-  if (countGraphemes(input.needle) > Math.floor(input.maxChars)) {
+  if (countGraphemes(needle) > Math.floor(input.maxChars)) {
     return {
       ok: false,
       code: 'validation_error',
@@ -303,8 +308,11 @@ export function validateAutochatTopic(input) {
  * @param {number} maxChars
  */
 export function repairRequiredMentions(text, needles, maxChars) {
-  const base = typeof text === 'string' ? text.trim() : '';
-  const missing = (needles ?? []).filter((needle) => typeof needle === 'string' && needle.trim() && !base.includes(needle));
+  const base = cleanText(text);
+  const normalizedNeedles = Array.from(new Set(
+    (needles ?? []).map((needle) => cleanText(needle)).filter(Boolean),
+  ));
+  const missing = normalizedNeedles.filter((needle) => !base.includes(needle));
   if (missing.length === 0) return { ok: true, text: base };
   if (!Number.isFinite(maxChars) || maxChars < 1) return { ok: false, text: base };
 

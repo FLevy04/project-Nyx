@@ -73,16 +73,17 @@ export function createGenerationLog(db, input) {
 
 /**
  * @param {import('node:sqlite').DatabaseSync} db
- * @param {{ limit?: number, endpoint?: string | null }} [options]
+ * @param {{ limit?: number, offset?: number, endpoint?: string | null }} [options]
  */
 export function listGenerationLogs(db, options = {}) {
   const limit = Number.isSafeInteger(options.limit) && options.limit > 0 ? Math.min(options.limit, 5000) : 100;
+  const offset = Number.isSafeInteger(options.offset) && options.offset >= 0 ? options.offset : 0;
   const rows = options.endpoint
     ? db.prepare(`
         SELECT * FROM generation_logs WHERE endpoint = ?
-        ORDER BY id DESC LIMIT ?
-      `).all(options.endpoint, limit)
-    : db.prepare('SELECT * FROM generation_logs ORDER BY id DESC LIMIT ?').all(limit);
+        ORDER BY id DESC LIMIT ? OFFSET ?
+      `).all(options.endpoint, limit, offset)
+    : db.prepare('SELECT * FROM generation_logs ORDER BY id DESC LIMIT ? OFFSET ?').all(limit, offset);
   const result = [];
   for (const row of rows) {
     const mapped = mapLogRow(row);

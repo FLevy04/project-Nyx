@@ -1,5 +1,12 @@
 import { validateRequiredMentionConfig } from '../../brain/validators.js';
-import { booleanToInt, hasVisibleCharacters, nowIso, parseBoolean, requireVisibleString } from './helpers.js';
+import {
+  booleanToInt,
+  hasVisibleCharacters,
+  nowIso,
+  parseBoolean,
+  RepositoryValidationError,
+  requireVisibleString,
+} from './helpers.js';
 
 /**
  * @param {import('node:sqlite').DatabaseSync} db
@@ -10,7 +17,7 @@ function requireEndpointMaxChars(db, endpoint) {
   const row = db.prepare('SELECT max_chars FROM endpoint_configs WHERE endpoint = ?').get(endpoint);
   const maxChars = row ? Number(row.max_chars) : NaN;
   if (!Number.isSafeInteger(maxChars) || maxChars < 1) {
-    throw new Error(`Endpoint "${endpoint}" must have a valid max_chars configuration before adding required mentions.`);
+    throw new RepositoryValidationError(`Endpoint "${endpoint}" must have a valid max_chars configuration before adding required mentions.`);
   }
   return maxChars;
 }
@@ -23,7 +30,7 @@ function requireEndpointMaxChars(db, endpoint) {
 function assertMentionFits(db, endpoint, needle) {
   const maxChars = requireEndpointMaxChars(db, endpoint);
   const validation = validateRequiredMentionConfig({ needle, maxChars });
-  if (!validation.ok) throw new Error(validation.message);
+  if (!validation.ok) throw new RepositoryValidationError(validation.message);
 }
 
 /**

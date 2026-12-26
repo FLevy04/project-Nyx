@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const roots = ['src', 'test', 'scripts'];
+const roots = ['src', 'test', 'scripts', 'admin/public'];
 const files = [];
 
 /**

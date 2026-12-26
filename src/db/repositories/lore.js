@@ -3,6 +3,7 @@ import {
   hasVisibleCharacters,
   nowIso,
   parseBoolean,
+  RepositoryValidationError,
   requireInteger,
   requireVisibleString,
 } from './helpers.js';
@@ -78,7 +79,7 @@ export function getLore(db, id) {
  */
 export function createLore(db, input) {
   if (input.kind !== 'core' && input.kind !== 'knowledge') {
-    throw new Error('lore.kind must be "core" or "knowledge".');
+    throw new RepositoryValidationError('lore.kind must be "core" or "knowledge".');
   }
   const content = requireVisibleString(input.content, 'lore.content');
   const keyword = typeof input.keyword === 'string' ? input.keyword : '';
@@ -113,7 +114,7 @@ export function updateLore(db, id, patch) {
     alwaysInclude: patch.alwaysInclude ?? existing.alwaysInclude,
   };
   if (next.kind !== 'core' && next.kind !== 'knowledge') {
-    throw new Error('lore.kind must be "core" or "knowledge".');
+    throw new RepositoryValidationError('lore.kind must be "core" or "knowledge".');
   }
   requireVisibleString(next.content, 'lore.content');
   requireInteger(next.priority, 'lore.priority', { min: -1000000, max: 1000000 });

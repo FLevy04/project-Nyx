@@ -1,42 +1,16 @@
 import { createServer as createHttpServer } from 'node:http';
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { isAdminEnabled, secureCompare, verifyAdminToken } from './admin/auth.js';
 import { collectSecrets } from './config.js';
+import { buildHealthResponse } from './health.js';
+import { HttpError } from './http-error.js';
 import { createLogger } from './logger.js';
+import { createDefaultRoutes } from './routes/index.js';
+
+export { HttpError } from './http-error.js';
+export { secureCompare, buildHealthResponse };
 
 export const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
-
-/**
- * Error mapped directly to an HTTP JSON error response.
- */
-export class HttpError extends Error {
-  /**
-   * @param {number} status
-   * @param {string} code
-   * @param {string} message
-   */
-  constructor(status, code, message) {
-    super(message);
-    this.name = 'HttpError';
-    this.status = status;
-    this.code = code;
-  }
-}
-
-/**
- * Constant-time token comparison that does not leak length differences.
- *
- * @param {string} expected
- * @param {string} actual
- * @returns {boolean}
- */
-export function secureCompare(expected, actual) {
-  if (typeof expected !== 'string' || typeof actual !== 'string' || !expected || !actual) {
-    return false;
-  }
-  const expectedHash = createHash('sha256').update(expected, 'utf8').digest();
-  const actualHash = createHash('sha256').update(actual, 'utf8').digest();
-  return timingSafeEqual(expectedHash, actualHash);
-}
 
 /**
  * @param {import('node:http').IncomingMessage} req
@@ -130,39 +104,22 @@ function sendError(res, status, code, message, requestId) {
 }
 
 /**
- * Build the health response without exposing secrets or deployment values.
- *
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {ReturnType<typeof import('./config.js').loadConfig>} config
- * @returns {{ statusCode: number, body: Record<string, unknown> }}
+ * @param {Array<Record<string, any>>} routes
+ * @param {string} method
+ * @param {string} pathname
+ * @returns {{ route: Record<string, any>, params: string[] } | null}
  */
-export function buildHealthResponse(db, config) {
-  let databaseOk = false;
-  try {
-    const row = db.prepare('SELECT 1 AS ok').get();
-    databaseOk = Boolean(row && Number(row.ok) === 1);
-  } catch {
-    databaseOk = false;
+function matchRoute(routes, method, pathname) {
+  for (const candidate of routes) {
+    if (candidate.method !== method) continue;
+    if (candidate.pattern) {
+      const match = candidate.pattern.exec(pathname);
+      if (match) return { route: candidate, params: match.slice(1) };
+    } else if (candidate.path === pathname) {
+      return { route: candidate, params: [] };
+    }
   }
-
-  const checks = {
-    database: databaseOk ? 'ok' : 'error',
-    apiKeyConfigured: config.apiKeyConfigured,
-    llmPrimaryConfigured: config.llmPrimaryConfigured,
-    llmFallbackConfigured: config.llmFallbackConfigured,
-    adminEnabled: config.adminEnabled,
-  };
-  const ready = databaseOk && config.apiKeyConfigured && config.llmPrimaryConfigured;
-
-  return {
-    statusCode: 200,
-    body: {
-      ok: true,
-      status: ready ? 'ready' : 'degraded',
-      ready,
-      checks,
-    },
-  };
+  return null;
 }
 
 /**
@@ -173,10 +130,14 @@ export function buildHealthResponse(db, config) {
  *   db: import('node:sqlite').DatabaseSync,
  *   logger?: ReturnType<typeof createLogger>,
  *   maxBodyBytes?: number,
+ *   now?: () => number,
+ *   random?: () => number,
+ *   fetchImpl?: typeof fetch,
  *   routes?: Array<{
  *     method: string,
- *     path: string,
- *     auth?: 'api' | 'none',
+ *     path?: string,
+ *     pattern?: RegExp,
+ *     auth?: 'api' | 'admin' | 'none',
  *     parseJson?: boolean,
  *     handler: (context: Record<string, any>) => Promise<unknown> | unknown,
  *   }>,
@@ -198,8 +159,13 @@ export function createServer(options) {
         sendJson(res, health.statusCode, { ...health.body, requestId });
       },
     },
+    ...createDefaultRoutes(),
     ...(options.routes ?? []),
   ];
+
+  const now = options.now ?? Date.now;
+  const random = options.random ?? Math.random;
+  const fetchImpl = options.fetchImpl;
 
   const server = createHttpServer(async (req, res) => {
     const startedAt = Date.now();
@@ -214,20 +180,20 @@ export function createServer(options) {
     let responseStatus = 500;
 
     try {
-      if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')
-        || url.pathname === '/api/admin' || url.pathname.startsWith('/api/admin/')) {
+      const pathname = url.pathname;
+      const isAdminUiPath = pathname === '/admin' || pathname.startsWith('/admin/');
+      const isAdminApiPath = pathname === '/api/admin' || pathname.startsWith('/api/admin/');
+
+      if ((isAdminUiPath || isAdminApiPath) && !isAdminEnabled(config)) {
         req.resume();
         responseStatus = 404;
         sendError(res, responseStatus, 'not_found', 'Not found.', requestId);
         return;
       }
 
-      const route = routes.find((candidate) => candidate.path === url.pathname && candidate.method === method);
-      const isPublic = route && route.auth === 'none';
-
-      if (!isPublic && url.pathname.startsWith('/api/')) {
-        const providedKey = readHeaderString(req, 'x-api-key');
-        if (!secureCompare(config.apiKey, providedKey)) {
+      if (isAdminApiPath) {
+        const providedAdminToken = readHeaderString(req, 'x-admin-token');
+        if (!verifyAdminToken(config, providedAdminToken)) {
           req.resume();
           responseStatus = 401;
           sendError(res, responseStatus, 'unauthorized', 'Unauthorized.', requestId);
@@ -235,11 +201,40 @@ export function createServer(options) {
         }
       }
 
-      if (!route) {
+      const matched = matchRoute(routes, method, pathname);
+      if (!matched) {
+        if (!isAdminApiPath && pathname.startsWith('/api/')) {
+          const providedKey = readHeaderString(req, 'x-api-key');
+          if (!secureCompare(config.apiKey, providedKey)) {
+            req.resume();
+            responseStatus = 401;
+            sendError(res, responseStatus, 'unauthorized', 'Unauthorized.', requestId);
+            return;
+          }
+        }
         req.resume();
         responseStatus = 404;
         sendError(res, responseStatus, 'not_found', 'Not found.', requestId);
         return;
+      }
+
+      const { route, params } = matched;
+      if (route.auth === 'api') {
+        const providedKey = readHeaderString(req, 'x-api-key');
+        if (!secureCompare(config.apiKey, providedKey)) {
+          req.resume();
+          responseStatus = 401;
+          sendError(res, responseStatus, 'unauthorized', 'Unauthorized.', requestId);
+          return;
+        }
+      } else if (route.auth === 'admin') {
+        const providedAdminToken = readHeaderString(req, 'x-admin-token');
+        if (!verifyAdminToken(config, providedAdminToken)) {
+          req.resume();
+          responseStatus = 401;
+          sendError(res, responseStatus, 'unauthorized', 'Unauthorized.', requestId);
+          return;
+        }
       }
 
       let body;
@@ -247,7 +242,20 @@ export function createServer(options) {
         body = await readJsonBody(req, maxBodyBytes);
       }
 
-      await route.handler({ req, res, url, requestId, body, config, db, logger });
+      await route.handler({
+        req,
+        res,
+        url,
+        requestId,
+        body,
+        config,
+        db,
+        logger,
+        now,
+        random,
+        fetchImpl,
+        params,
+      });
       responseStatus = res.statusCode;
     } catch (error) {
       if (!req.complete) req.resume();

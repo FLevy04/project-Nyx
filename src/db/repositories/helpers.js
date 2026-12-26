@@ -1,4 +1,19 @@
 /**
+ * Error raised by a repository when caller-provided data fails validation.
+ * The admin routes map this error to HTTP 400 without exposing unexpected
+ * internal failures.
+ */
+export class RepositoryValidationError extends Error {
+  /**
+   * @param {string} message
+   */
+  constructor(message) {
+    super(message);
+    this.name = 'RepositoryValidationError';
+  }
+}
+
+/**
  * @returns {string}
  */
 const GRAPHEME_SEGMENTER = new Intl.Segmenter('en', { granularity: 'grapheme' });
@@ -33,7 +48,7 @@ export function isNonEmptyString(value) {
  */
 export function requireString(value, field) {
   if (!isNonEmptyString(value)) {
-    throw new Error(`${field} must be a non-empty string.`);
+    throw new RepositoryValidationError(`${field} must be a non-empty string.`);
   }
   return value.trim();
 }
@@ -62,7 +77,7 @@ export function hasVisibleCharacters(value) {
 export function requireVisibleString(value, field) {
   const text = requireString(value, field);
   if (!hasVisibleCharacters(text)) {
-    throw new Error(`${field} must contain visible text.`);
+    throw new RepositoryValidationError(`${field} must contain visible text.`);
   }
   return text;
 }
@@ -74,7 +89,7 @@ export function requireVisibleString(value, field) {
  */
 export function requireInteger(value, field, { min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER } = {}) {
   if (!Number.isSafeInteger(value) || value < min || value > max) {
-    throw new Error(`${field} must be an integer between ${min} and ${max}.`);
+    throw new RepositoryValidationError(`${field} must be an integer between ${min} and ${max}.`);
   }
   return value;
 }
@@ -86,7 +101,7 @@ export function requireInteger(value, field, { min = Number.MIN_SAFE_INTEGER, ma
  */
 export function requireNumber(value, field, { min = -Number.MAX_VALUE, max = Number.MAX_VALUE } = {}) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
-    throw new Error(`${field} must be a number between ${min} and ${max}.`);
+    throw new RepositoryValidationError(`${field} must be a number between ${min} and ${max}.`);
   }
   return value;
 }
@@ -106,7 +121,7 @@ export function parseBoolean(value) {
  */
 export function booleanToInt(value, field = 'value') {
   if (value === undefined) return 0;
-  if (typeof value !== 'boolean') throw new Error(`${field} must be a boolean.`);
+  if (typeof value !== 'boolean') throw new RepositoryValidationError(`${field} must be a boolean.`);
   return value ? 1 : 0;
 }
 

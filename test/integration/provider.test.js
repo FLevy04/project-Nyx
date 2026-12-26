@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateReply } from '../../src/brain/generate.js';
+import { requestProfile } from '../../src/providers/openai-compatible.js';
+import { requestFromProviders } from '../../src/providers/registry.js';
 import { listGenerationLogs } from '../../src/db/repositories/generationLogs.js';
 import { createTemplate } from '../../src/db/repositories/templates.js';
 import { startFakeProvider } from '../fixtures/fake-provider.js';
@@ -10,6 +12,41 @@ import {
   createPipelineDb,
   fakeCompletion,
 } from '../fixtures/pipeline.js';
+
+test('non-2xx provider responses cancel the response body before error', async () => {
+  let cancelCount = 0;
+  const fakeFetch = async () => ({
+    ok: false,
+    status: 400,
+    body: {
+      async cancel() {
+        cancelCount += 1;
+      },
+    },
+  });
+  await assert.rejects(
+    requestProfile({
+      profile: {
+        name: 'primary',
+        endpointUrl: 'http://127.0.0.1:9/v1/chat/completions',
+        apiKey: 'test-primary-llm-key',
+        model: 'test-model',
+        tokenParam: 'max_tokens',
+        maxOutputTokens: 100,
+        temperature: 0.7,
+        attemptTimeoutMs: 500,
+        totalBudgetMs: 1000,
+      },
+      messages: [{ role: 'user', content: 'hi' }],
+      deadlineAt: Date.now() + 2000,
+      maxChars: 100,
+      fetchImpl: fakeFetch,
+      now: Date.now,
+    }),
+    (error) => error.code === 'provider_unavailable' && error.status === 400,
+  );
+  assert.equal(cancelCount, 1);
+});
 
 test('content string returns generated text and logs metadata without secrets or prompts', async () => {
   const fake = await startFakeProvider({ responses: [fakeCompletion('Hello from the model')] });
@@ -401,6 +438,170 @@ test('optional fallback provider is used after primary retries fail', async () =
   } finally {
     db.close();
     await primary.close();
+    await fallback.close();
+  }
+});
+
+test('permanent primary errors are not retried and fallback runs once', async () => {
+  const primary = await startFakeProvider({
+    responses: [{ status: 401, json: { error: { message: 'bad key' } } }],
+  });
+  const fallback = await startFakeProvider({
+    responses: [fakeCompletion('Reply from fallback after 401')],
+  });
+  const db = createPipelineDb();
+  try {
+    const { logger } = createCaptureLogger();
+    const config = createPipelineConfig(primary.baseUrl, {
+      LLM_FALLBACK_BASE_URL: fallback.baseUrl,
+      LLM_FALLBACK_API_KEY: 'test-fallback-llm-key',
+      LLM_FALLBACK_MODEL: 'fallback-model',
+    });
+    const result = await generateReply({
+      db,
+      config,
+      endpoint: 'chat',
+      input: { username: 'Viewer', message: 'Hi' },
+      logger,
+    });
+    assert.equal(result.text, 'Reply from fallback after 401');
+    assert.equal(result.provider, 'fallback');
+    assert.equal(primary.requests.length, 1);
+    assert.equal(fallback.requests.length, 1);
+  } finally {
+    db.close();
+    await primary.close();
+    await fallback.close();
+  }
+});
+
+test('fallback reasoning-only answers are never sent and use a validated fallback', async () => {
+  const primary = await startFakeProvider({
+    responses: [{ status: 403, json: { error: { message: 'forbidden' } } }],
+  });
+  const fallback = await startFakeProvider({
+    responses: [fakeCompletion('', {
+      message: { reasoning_content: 'private fallback reasoning' },
+    })],
+  });
+  const db = createPipelineDb();
+  try {
+    const { logger, logs } = createCaptureLogger();
+    createTemplate(db, { endpoint: 'chat', content: 'Safe template reply' });
+    const config = createPipelineConfig(primary.baseUrl, {
+      LLM_FALLBACK_BASE_URL: fallback.baseUrl,
+      LLM_FALLBACK_API_KEY: 'test-fallback-llm-key',
+      LLM_FALLBACK_MODEL: 'fallback-model',
+    });
+    const result = await generateReply({
+      db,
+      config,
+      endpoint: 'chat',
+      input: { username: 'Viewer', message: 'Hi' },
+      logger,
+    });
+    assert.equal(result.replyKind, 'fallback');
+    assert.equal(result.text, 'Safe template reply');
+    assert.equal(result.errorCode, 'provider_empty_response');
+    assert.equal(primary.requests.length, 1);
+    assert.equal(fallback.requests.length, 2);
+    assert.ok(!result.text.includes('private fallback reasoning'));
+    assert.ok(!logs.join('\n').includes('private fallback reasoning'));
+  } finally {
+    db.close();
+    await primary.close();
+    await fallback.close();
+  }
+});
+
+test('fallback provider shares the request deadline and is skipped when no time remains', async () => {
+  const config = createPipelineConfig('http://primary.test/v1', {
+    LLM_ATTEMPT_TIMEOUT_MS: '800',
+    LLM_TOTAL_BUDGET_MS: '800',
+    REQUEST_DEADLINE_MS: '1000',
+    LLM_FALLBACK_BASE_URL: 'http://fallback.test/v1',
+    LLM_FALLBACK_API_KEY: 'test-fallback-llm-key',
+    LLM_FALLBACK_MODEL: 'fallback-model',
+  });
+
+  let currentTime = 0;
+  const calls = [];
+  const fakeFetch = async (url) => {
+    calls.push(url);
+    if (url.startsWith('http://primary.test/')) {
+      currentTime = 850;
+      throw new Error('network down');
+    }
+    return {
+      ok: true,
+      status: 200,
+      async text() {
+        return JSON.stringify(fakeCompletion('Fallback within remaining deadline').json);
+      },
+    };
+  };
+
+  const result = await requestFromProviders({
+    config,
+    messages: [{ role: 'user', content: 'Hi' }],
+    deadlineAt: 1000,
+    maxChars: 100,
+    fetchImpl: fakeFetch,
+    now: () => currentTime,
+  });
+  assert.equal(result.text, 'Fallback within remaining deadline');
+  assert.equal(result.profile, 'fallback');
+  assert.equal(calls.filter((url) => url.startsWith('http://primary.test/')).length, 1);
+  assert.equal(calls.filter((url) => url.startsWith('http://fallback.test/')).length, 1);
+
+  currentTime = 0;
+  const lateCalls = [];
+  const lateFetch = async (url) => {
+    lateCalls.push(url);
+    currentTime = 1200;
+    throw new Error('network down');
+  };
+  await assert.rejects(
+    requestFromProviders({
+      config,
+      messages: [{ role: 'user', content: 'Hi' }],
+      deadlineAt: 1000,
+      maxChars: 100,
+      fetchImpl: lateFetch,
+      now: () => currentTime,
+    }),
+    (error) => error.code === 'provider_unavailable' || error.code === 'provider_timeout',
+  );
+  assert.equal(lateCalls.filter((url) => url.startsWith('http://fallback.test/')).length, 0);
+});
+
+test('fallback-only configuration works when primary credentials are absent', async () => {
+  const fallback = await startFakeProvider({
+    responses: [fakeCompletion('Reply from the only configured provider')],
+  });
+  const db = createPipelineDb();
+  try {
+    const { logger } = createCaptureLogger();
+    const config = createPipelineConfig('', {
+      LLM_BASE_URL: '',
+      LLM_API_KEY: '',
+      LLM_MODEL: '',
+      LLM_FALLBACK_BASE_URL: fallback.baseUrl,
+      LLM_FALLBACK_API_KEY: 'test-fallback-llm-key',
+      LLM_FALLBACK_MODEL: 'fallback-model',
+    });
+    const result = await generateReply({
+      db,
+      config,
+      endpoint: 'chat',
+      input: { username: 'Viewer', message: 'Hi' },
+      logger,
+    });
+    assert.equal(result.text, 'Reply from the only configured provider');
+    assert.equal(result.provider, 'fallback');
+    assert.equal(fallback.requests.length, 1);
+  } finally {
+    db.close();
     await fallback.close();
   }
 });
